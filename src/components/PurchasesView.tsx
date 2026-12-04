@@ -1,6 +1,7 @@
+import { makeQuickPurchaseMaterial, readPurchaseDrafts, writePurchaseDrafts, type PurchaseDraft, type QuickMaterialDraft } from '../utils/purchaseDrafts';
 import { ModalFrame } from './ModalFrame';
 import { localDateString } from '../utils/localDate';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Plus, 
   Search, 
@@ -23,6 +24,7 @@ import {
   formatDate, 
   formatNumber, 
   UNIT_SHORT,
+  UNIT_LABELS,
   getUnitConversionMultiplier,
   matchesSearchText
 } from '../utils/formatters';
@@ -40,6 +42,8 @@ interface PurchasesViewProps {
   onSavePurchase: (purchase: Purchase, updateStock: boolean, payment?: PurchasePayment, edit?: PurchaseEditOptions) => void | boolean | Promise<boolean>;
   onDeletePurchase: (id: string) => void;
   onOpenSuppliers?: () => void;
+  onQuickSaveMaterial?: (material: Material) => void | boolean | Promise<void | boolean>;
+  draftScope?: string;
   openNewPurchaseSignal?: number;
 }
 
@@ -51,6 +55,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   onSavePurchase,
   onDeletePurchase,
   onOpenSuppliers,
+  onQuickSaveMaterial,
+  draftScope = 'offline',
   openNewPurchaseSignal = 0,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -59,15 +65,45 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState('');
+  const [draftError,setDraftError] = useState('');
+  const [drafts,setDrafts] = useState(()=>readPurchaseDrafts(draftScope));
+  const [activeDraft,setActiveDraft] = useState<PurchaseDraft | null>(null);
+  const visibleDrafts = drafts.filter(draft=>!purchases.some(p=>p.id===draft.id));
+  useEffect(() => {
+    setDrafts(readPurchaseDrafts(draftScope));
+    setActiveDraft(null);
+    setIsModalOpen(false);
+  },[draftScope]);
+  const saveDraft = async (draft: PurchaseDraft) => {
+    const next = [draft,...readPurchaseDrafts(draftScope).filter(row=>row.id!==draft.id)];
+    if (!(await writePurchaseDrafts(draftScope,next))) return false;
+    setDrafts(next);
+    setNotice('Rascunho salvo neste dispositivo. Nenhum valor ou estoque foi movimentado.');
+    setDraftError('');
+    setActiveDraft(null);
+    setIsModalOpen(false);
+    return true;
+  };
+  const discardDraft = async (id: string, completed = false) => {
+    if (!completed && !confirm('Descartar este rascunho de compra?')) return;
+    const next=readPurchaseDrafts(draftScope).filter(row=>row.id!==id);
+    if (!(await writePurchaseDrafts(draftScope,next))) {
+      if (!completed) setDraftError('Não foi possível descartar o rascunho neste dispositivo.');
+      return;
+    }
+    setDrafts(next);
+    setDraftError('');
+  };
   const editPurchase = (purchase: Purchase) => {
     setViewingPurchase(null);
     setEditingPurchase(purchase);
+    setActiveDraft(null);
     setIsModalOpen(true);
   };
-  const newPurchase = () => { setEditingPurchase(null); setIsModalOpen(true); };
+  const newPurchase = () => { setEditingPurchase(null); setActiveDraft(null); setIsModalOpen(true); };
 
   useEffect(() => {
-    if (openNewPurchaseSignal > 0) { setEditingPurchase(null); setIsModalOpen(true); }
+    if (openNewPurchaseSignal > 0) newPurchase();
   }, [openNewPurchaseSignal]);
 
   // Filter purchases
@@ -128,6 +164,19 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
       </div>
 
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {draftError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{draftError}</p>}
+      {!!visibleDrafts.length && <section aria-label="Rascunhos de compras" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <h3 className="font-semibold text-stone-900">Rascunhos de compras</h3>
+        <p className="text-xs text-stone-600">Salvos neste dispositivo, sem movimentar estoque ou financeiro.</p>
+        {visibleDrafts.map(draft=><div key={draft.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white p-3">
+          <div><p className="text-sm font-semibold">{suppliers.find(s=>s.id===draft.supplierId)?.name || draft.freeSupplierName || 'Compra sem fornecedor'}</p>
+            <p className="text-xs text-stone-600">{draft.date ? formatDate(draft.date) : 'Data a definir'} · {draft.items.length} item(ns){draft.invoiceNumber ? ` · NF ${draft.invoiceNumber}` : ''}</p></div>
+          <div className="flex gap-3">
+            <button type="button" className="text-sm font-semibold text-amber-900" onClick={()=>{setEditingPurchase(null);setActiveDraft(draft);setIsModalOpen(true);}}>Continuar rascunho</button>
+            <button type="button" className="text-sm text-stone-600" onClick={()=>void discardDraft(draft.id)}>Descartar</button>
+          </div>
+        </div>)}
+      </section>}
       {/* Summary banner */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-2xs">
@@ -306,8 +355,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
       {/* New Purchase Modal */}
       {isModalOpen && (
         <NewPurchaseModal
-          key={editingPurchase?.id || 'new'}
+          key={editingPurchase?.id || activeDraft?.id || 'new'}
           original={editingPurchase}
+          draft={activeDraft}
+          onSaveDraft={saveDraft}
+          onQuickSaveMaterial={onQuickSaveMaterial}
           isOpen={isModalOpen}
           finance={finance}
           materials={materials}
@@ -315,8 +367,10 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           onClose={() => setIsModalOpen(false)}
           onSave={async (p, updateStock, payment, edit) => {
             if (await onSavePurchase(p, updateStock, payment, edit) === false) return false;
+            if (!edit && (activeDraft || readPurchaseDrafts(draftScope).some(draft=>draft.id===p.id))) await discardDraft(p.id,true);
             setIsModalOpen(false);
             setEditingPurchase(null);
+            setActiveDraft(null);
             setNotice(edit ? 'Compra atualizada.' : 'Compra registrada.');
             return true;
           }}
@@ -342,6 +396,10 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
 
 interface NewPurchaseModalProps {
   original?: Purchase | null;
+  draft?: PurchaseDraft | null;
+  onSaveDraft: (draft: PurchaseDraft) => Promise<boolean>;
+  onQuickSaveMaterial?: (material: Material) => void | boolean | Promise<void | boolean>;
+
   finance: FinanceData;
   isOpen: boolean;
   materials: Material[];
@@ -352,47 +410,91 @@ interface NewPurchaseModalProps {
 
 const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   original,
+  draft,
+  onSaveDraft,
+  onQuickSaveMaterial,
   finance,
   materials,
   suppliers,
   onClose,
   onSave,
 }) => {
-  const [date, setDate] = useState(original?.date || localDateString());
-  const [supplierId, setSupplierId] = useState(original?.supplierId || '');
-  const [freeSupplierName, setFreeSupplierName] = useState(original?.supplierName || '');
-  const [invoiceNumber, setInvoiceNumber] = useState(original?.invoiceNumber || '');
-  const [shippingCost, setShippingCost] = useState(String(original?.shippingCost || 0));
-  const [notes, setNotes] = useState(original?.notes || '');
-  const [updateStock, setUpdateStock] = useState(original?.stockApplied ?? true);
+  const [date, setDate] = useState(draft?.date ?? (original?.date || localDateString()));
+  const [supplierId, setSupplierId] = useState(draft?.supplierId ?? (original?.supplierId || ''));
+  const [freeSupplierName, setFreeSupplierName] = useState(draft?.freeSupplierName ?? (original?.supplierName || ''));
+  const [invoiceNumber, setInvoiceNumber] = useState(draft?.invoiceNumber ?? (original?.invoiceNumber || ''));
+  const [shippingCost, setShippingCost] = useState(draft?.shippingCost ?? String(original?.shippingCost || 0));
+  const [notes, setNotes] = useState(draft?.notes ?? (original?.notes || ''));
+  const [updateStock, setUpdateStock] = useState(draft?.updateStock ?? original?.stockApplied ?? true);
   const [originalStock, setOriginalStock] = useState(original?.stockApplied === undefined ? '' : String(original.stockApplied));
-  const [paymentType, setPaymentType] = useState(original ? original.paymentPlan?.cardId ? 'card' : original.paymentPlan?.paidNow ? 'paid' : 'later' : 'paid');
-  const [cardId, setCardId] = useState(original?.paymentPlan?.cardId || finance.cards?.[0]?.id || '');
-  const [installments, setInstallments] = useState(original?.paymentPlan?.installments || 1);
+  const [paymentType, setPaymentType] = useState<PurchaseDraft['paymentType']>(draft?.paymentType ?? (original ? original.paymentPlan?.cardId ? 'card' : original.paymentPlan?.paidNow ? 'paid' : 'later' : 'paid'));
+  const [cardId, setCardId] = useState(draft?.cardId ?? (original?.paymentPlan?.cardId || finance.cards?.[0]?.id || ''));
+  const [installments, setInstallments] = useState(draft?.installments ?? (original?.paymentPlan?.installments || 1));
   const [busy, setBusy] = useState(false);
-  const [purchaseId] = useState(() => original?.id || newId());
+  const [purchaseId] = useState(() => original?.id || draft?.id || newId());
   const [operationId] = useState(newId);
   const paymentState = original ? purchasePaymentState(original, finance) : null;
   const selectedCard = finance.cards?.find(card => card.id === cardId);
-  const [dueDate, setDueDate] = useState(original?.paymentPlan?.dueDate || original?.date || localDateString());
+  const [dueDate, setDueDate] = useState(draft?.dueDate ?? (original?.paymentPlan?.dueDate || original?.date || localDateString()));
+  const restoredPayment = useRef(draft ? [draft.paymentType,draft.cardId,draft.date].join('|') : '');
   const closingDay = selectedCard?.closingDay, cardDueDay = selectedCard?.dueDay;
   useEffect(() => {
+    if (restoredPayment.current === [paymentType,cardId,date].join('|')) return;
+    restoredPayment.current = '';
     if (paymentState?.locked || (original?.date === date && original.paymentPlan?.cardId === cardId)) return;
     if (paymentType === 'card' && closingDay && cardDueDay && date) setDueDate(cardFirstDueDate(date, {closingDay, dueDay: cardDueDay}));
   }, [paymentType, cardId, closingDay, cardDueDay, date, original, paymentState?.locked]);
-  const [account, setAccount] = useState(original?.paymentPlan?.account || 'Principal');
+  const [account, setAccount] = useState(draft?.account ?? (original?.paymentPlan?.account || 'Principal'));
 
   // Items in this purchase
-  const [items, setItems] = useState<PurchaseItem[]>(() => original?.items.map((item, index) => ({ ...item, id: purchaseItemId(original, index) })) || []);
+  const [items, setItems] = useState<PurchaseItem[]>(() => draft?.items ?? (original?.items.map((item, index) => ({ ...item, id: purchaseItemId(original, index) })) || []));
 
   // Item being added
-  const [selectedMatId, setSelectedMatId] = useState('');
-  const [qty, setQty] = useState('1');
-  const [pricePaid, setPricePaid] = useState('');
+  const [selectedMatId, setSelectedMatId] = useState(draft?.selectedMatId || '');
+  const [qty, setQty] = useState(draft?.qty ?? '1');
+  const [pricePaid, setPricePaid] = useState(draft?.pricePaid ?? '');
+  const [quickMaterial,setQuickMaterial] = useState<QuickMaterialDraft | null>(draft?.quickMaterial || null);
+  const [quickBusy,setQuickBusy] = useState(false);
+  const [draftBusy,setDraftBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [newMaterials,setNewMaterials] = useState<Material[]>([]);
+  const allMaterials = useMemo(()=>[...materials,...newMaterials.filter(candidate=>!materials.some(m=>m.id===candidate.id))],[materials,newMaterials]);
+  const currentDraft = (): PurchaseDraft => ({id:purchaseId,savedAt:new Date().toISOString(),date,supplierId,freeSupplierName,invoiceNumber,shippingCost,notes,
+      updateStock,paymentType,cardId,installments,dueDate,account,items,selectedMatId,qty,pricePaid,quickMaterial});
+  const snapshot = (value: PurchaseDraft) => JSON.stringify({...value,savedAt:''});
+  const initialSnapshot = useRef<string | null>(null);
+  if (initialSnapshot.current === null) initialSnapshot.current = snapshot(currentDraft());
+  const keepDraft = async () => {
+    if (original || busy || quickBusy || draftBusy) return;
+    setDraftBusy(true);setError('');
+    try {
+      if (!await onSaveDraft(currentDraft())) setError('Não foi possível gravar o rascunho. Mantenha a janela aberta e tente novamente.');
+    } catch {
+      setError('Não foi possível gravar o rascunho. Mantenha a janela aberta e tente novamente.');
+    } finally { setDraftBusy(false); }
+  };
+  const requestClose = () => {
+    if (busy || quickBusy || draftBusy) return;
+    if (!original && initialSnapshot.current !== snapshot(currentDraft())) { void keepDraft(); return; }
+    onClose();
+  };
+  const createMaterial = async () => {
+    if (!quickMaterial || !onQuickSaveMaterial || quickBusy || busy || draftBusy) return;
+    setQuickBusy(true);setError('');
+    try {
+      const material = makeQuickPurchaseMaterial(quickMaterial,`mat_${newId()}`,allMaterials,suppliers.find(s=>s.id===supplierId));
+      if (await onQuickSaveMaterial(material) === false) throw new Error('Não foi possível cadastrar o material.');
+      setNewMaterials(rows=>[...rows,material]);
+      setSelectedMatId(material.id);
+      setQuickMaterial(null);
+    } catch(failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível cadastrar o material.');
+    } finally { setQuickBusy(false); }
+  };
 
   const selectedMat = useMemo(() => {
-    return materials.find((m) => m.id === selectedMatId);
-  }, [materials, selectedMatId]);
+    return allMaterials.find((m) => m.id === selectedMatId);
+  }, [allMaterials, selectedMatId]);
   const baseUnitsPerPackage = selectedMat
     ? (selectedMat.packageQuantity || 1) * getUnitConversionMultiplier(selectedMat.packageUnit || selectedMat.unit, selectedMat.unit)
     : 0;
@@ -403,7 +505,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
       alert('Selecione um material da lista.');
       return;
     }
-    const mat = materials.find((m) => m.id === selectedMatId);
+    const mat = allMaterials.find((m) => m.id === selectedMatId);
     if (!mat) return;
 
     const parsedQty = parseFloat(qty);
@@ -444,7 +546,10 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || draftBusy || quickBusy) return;
+    if (quickMaterial) { setError('Conclua ou feche o cadastro rápido antes de registrar a compra.'); return; }
+    if (selectedMatId || pricePaid.trim() || qty !== '1') { setError('Adicione o material que está em preenchimento ou limpe essa linha antes de registrar.'); return; }
+    setError('');
     if (original && originalStock === '') { alert('Confirme se o estoque da compra original já foi registrado.'); return; }
     if (paymentType === 'card' && !selectedCard) { alert('Selecione um cartão cadastrado.'); return; }
     if (items.length === 0) {
@@ -477,7 +582,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   };
 
   return (
-    <ModalFrame onClose={onClose} className="liare-form-dialog fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
+    <ModalFrame onClose={requestClose} className="liare-form-dialog fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-2xl my-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
         {/* Modal Header */}
         <div className="liare-modal-header flex items-center justify-between px-6 py-4 border-b border-stone-200 bg-stone-50">
@@ -489,7 +594,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
               {original ? 'Editar compra' : 'Registrar Compra de Materiais'}
             </h3>
           </div>
-          <button aria-label="Fechar janela" type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700">
+          <button aria-label="Fechar janela" type="button" onClick={requestClose} className="p-1 text-stone-400 hover:text-stone-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -546,7 +651,8 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
               <input
                 type="text"
                 placeholder="Ex: NF-4081"
-                value={invoiceNumber}
+                aria-label="Número da nota fiscal"
+              value={invoiceNumber}
                 onChange={(e) => setInvoiceNumber(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 text-stone-900"
               />
@@ -566,11 +672,13 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
 
             {/* Searchable Material Combobox */}
             <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">
-                Material Comprado <span className="text-rose-500">*</span>
-              </label>
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-stone-700">Material Comprado <span className="text-rose-500">*</span></label>
+                {onQuickSaveMaterial && <button type="button" className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900"
+                  onClick={()=>{setQuickMaterial({name:'',category:'',unit:'un'});setError('');}} disabled={!!quickMaterial || quickBusy}> <Plus className="h-4 w-4" />Novo material</button>}
+              </div>
               <SearchableMaterialCombobox
-                materials={materials}
+                materials={allMaterials}
                 selectedMaterialId={selectedMatId}
                 onSelectMaterial={(mat) => {
                   if (mat) {
@@ -586,6 +694,35 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
               />
             </div>
 
+            {quickMaterial && <fieldset className="space-y-2 rounded-xl border border-amber-200 bg-white p-3" onKeyDown={e=>{
+              if (e.key==='Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); void createMaterial(); }
+            }}>
+              <legend className="px-1 text-xs font-bold text-amber-900">Cadastro rápido de material</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <label className="text-xs font-semibold">Nome do material
+                  <input aria-label="Nome do novo material" className="mt-1 w-full rounded-lg border border-stone-300 p-2 text-sm" value={quickMaterial.name}
+                    onChange={e=>setQuickMaterial({...quickMaterial,name:e.target.value})} />
+                </label>
+                <label className="text-xs font-semibold">Categoria (opcional)
+                  <input aria-label="Categoria do novo material" list="purchase-material-categories" placeholder="Outros" className="mt-1 w-full rounded-lg border border-stone-300 p-2 text-sm"
+                    value={quickMaterial.category} onChange={e=>setQuickMaterial({...quickMaterial,category:e.target.value})} />
+                  <datalist id="purchase-material-categories">{[...new Set(allMaterials.map(m=>m.category).filter(Boolean))].sort().map(c=><option key={c} value={c}/>)}</datalist>
+                </label>
+                <label className="text-xs font-semibold">Unidade de compra
+                  <select aria-label="Unidade do novo material" className="mt-1 w-full rounded-lg border border-stone-300 bg-white p-2 text-sm" value={quickMaterial.unit}
+                    onChange={e=>setQuickMaterial({...quickMaterial,unit:e.target.value as UnitOfMeasure})}>
+                    {Object.entries(UNIT_LABELS).map(([id,label])=><option value={id} key={id}>{label}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p className="text-xs text-stone-600">O material é cadastrado com estoque zero. Preencha a quantidade e o valor nesta compra.</p>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" className="rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white" disabled={quickBusy || draftBusy}
+                  onClick={()=>void createMaterial()}>{quickBusy ? 'Cadastrando...' : 'Cadastrar e selecionar'}</button>
+                <button type="button" className="text-xs font-semibold text-stone-700" disabled={quickBusy}
+                  onClick={()=>{setQuickMaterial(null);setError('');}}>Fechar cadastro rápido</button>
+              </div>
+            </fieldset>}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1">
               <div className="sm:col-span-4">
                 <label htmlFor="purchase-quantity" className="block text-[11px] font-medium text-stone-600 mb-1">
@@ -712,6 +849,8 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
             </div>
           )}
 
+          {(selectedMatId || pricePaid.trim() || qty !== '1') && <button type="button" className="text-xs font-semibold text-stone-700 underline"
+            onClick={()=>{setSelectedMatId('');setQty('1');setPricePaid('');setError('');}}>Limpar item em preenchimento</button>}
           {/* Shipping and Totals */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
             <div>
@@ -722,6 +861,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                 type="number"
                 step="0.01"
                 min="0"
+                aria-label="Valor do frete"
                 value={shippingCost}
                 onChange={(e) => setShippingCost(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 text-stone-900"
@@ -762,7 +902,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
             {paymentState?.locked && <p className="text-sm text-stone-600">Os pagamentos já registrados serão mantidos. Uma diferença no total ajusta o saldo a pagar.</p>}
             {original && paymentState?.automaticPayment && <p className="text-sm text-stone-600">O pagamento à vista será corrigido junto com o total da compra.</p>}
             <fieldset disabled={paymentState?.locked} className="space-y-3 disabled:opacity-70">
-            <label className="block text-sm font-semibold">Pagamento<select aria-label="Pagamento da compra" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={paymentType} onChange={event => {setPaymentType(event.target.value); if(event.target.value === 'paid')setInstallments(1);}}><option value="paid">Já paguei à vista</option><option value="later">Pagar depois / boleto</option><option value="card">Cartão de crédito</option></select></label>
+            <label className="block text-sm font-semibold">Pagamento<select aria-label="Pagamento da compra" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={paymentType} onChange={event => {setPaymentType(event.target.value as PurchaseDraft['paymentType']); if(event.target.value === 'paid')setInstallments(1);}}><option value="paid">Já paguei à vista</option><option value="later">Pagar depois / boleto</option><option value="card">Cartão de crédito</option></select></label>
             {paymentType === 'paid' ? <label className="block text-sm">Conta de saída<FinancialAccountSelect required finance={finance} className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={account} onChange={setAccount}/></label> : <>
               {paymentType === 'card' && <label className="block text-sm">Cartão<select required aria-label="Cartão da compra" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={cardId} onChange={event=>setCardId(event.target.value)}><option value="">Selecione o cartão</option>{finance.cards?.map(card=><option key={card.id} value={card.id}>{card.name}</option>)}</select>{!finance.cards?.length && <span className="mt-1 block text-xs text-stone-500">Cadastre em Financeiro → Contas e cartões.</span>}</label>}
               <div className="grid grid-cols-2 gap-3"><label className="text-sm">Número de parcelas<input aria-label="Número de parcelas" required type="number" min="1" max="36" step="1" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={installments || ''} onChange={event=>setInstallments(Number(event.target.value))}/></label><label className="text-sm">Primeiro vencimento<input aria-label="Primeiro vencimento" required type="date" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={dueDate} onChange={event=>setDueDate(event.target.value)}/></label></div>
@@ -780,24 +920,30 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
             <input
               type="text"
               placeholder="Ex: Pagamento via Pix; tecidos para a coleção outono..."
+              aria-label="Observações da compra"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 text-stone-900"
             />
           </div>
 
+          {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
           {/* Footer */}
-          <div className="flex justify-end gap-3 pt-3 border-t border-stone-200">
+          <div className="flex flex-wrap justify-end gap-3 pt-3 border-t border-stone-200">
+            {!original && <button type="button" disabled={busy || draftBusy || quickBusy} onClick={()=>void keepDraft()} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">
+              {draftBusy ? 'Guardando...' : 'Salvar rascunho'}
+            </button>}
+
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 rounded-xl"
             >
-              Cancelar
+              {original ? 'Cancelar' : 'Fechar'}
             </button>
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || draftBusy || quickBusy}
               className="px-5 py-2 text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Check className="w-4 h-4 text-amber-400" />
