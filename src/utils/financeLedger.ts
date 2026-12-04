@@ -1,3 +1,4 @@
+import { isValidLinePromotion } from './orderLinePromotion';
 import { clearReservations, combineComponents, kitLineFields, kitSignature, pickKit, reserveLine, stockReservations, validPackaging } from './configurableKits';
 import type { CreditCard, Customer, DeliveryEvent, FinancialAccount, FinanceBill, FinanceData, FinanceEntry, Material, Product, Production, Purchase, PurchasePayment, Sale, SaleItem, StockMovement } from '../types';
 import { automaticStockMovements, planAutomaticConsumption, validateAutomaticManufacturing } from './automaticManufacturing';
@@ -470,6 +471,7 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     const previous = next.sales.find(s => s.id === command.sale.id);
     if (previous?.commercialStatus === 'cancelled') fail('Pedidos cancelados permanecem no histórico.');
     let sale = migrateFinanceOrder({ ...command.sale, initialReceipt: previous ? previous.initialReceipt : command.sale.initialReceipt, amountPaid: previous?.amountPaid ?? 0, legacyPaidCents: previous ? legacyPaid(previous) : 0, deliveryHistory: previous?.deliveryHistory || [], quantityCorrections: previous?.quantityCorrections, returnAdjustmentCents: previous?.returnAdjustmentCents || 0 });
+    if (sale.items!.some(item => !isValidLinePromotion(item))) fail('O preço original de cada promoção deve ser maior que o valor cobrado.');
     sale.commercialStatus = sale.commercialStatus || 'confirmed';
     sale.orderNumber = previous?.orderNumber || Math.max(next.settings.lastOrderNumber || 0, ...next.sales.map(s => s.orderNumber || 0)) + 1;
     if (previous?.customerId && previous.customerId !== sale.customerId && (orderPaid(previous, finance) > 0 || finance.entries.some(e => e.saleId === previous.id))) fail('O cliente não pode mudar depois de um recebimento.');

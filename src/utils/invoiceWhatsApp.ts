@@ -1,3 +1,4 @@
+import { visibleOriginalPrice } from './orderLinePromotion';
 import { kitSummary } from './configurableKits';
 import type { AtelierSettings, Customer, Product, Sale } from '../types';
 import { formatCurrency, formatDate } from './formatters';
@@ -54,7 +55,9 @@ export function buildInvoiceWhatsAppMessage(orders: Sale[], settings: AtelierSet
       const aroma = products.find(product => product.id === item.productId)?.fragrance;
       const productName = inline(item.productName);
       const kit = 'kitComponents' in item ? kitSummary(item as import('../types').SaleItem) : '';
-      lines.push(`• ${item.quantity} × ${productName}${aroma && !productName.toLocaleLowerCase('pt-BR').includes(aroma.toLocaleLowerCase('pt-BR')) ? ` (${inline(aroma)})` : ''} · ${currency(item.unitPrice)} cada · ${currency(item.quantity * item.unitPrice)}`);
+      const original = 'originalUnitPrice' in item ? visibleOriginalPrice(item as import('../types').SaleItem) : undefined;
+      const unit = original == null ? `${currency(item.unitPrice)} cada` : `de ${currency(original)} por *${currency(item.unitPrice)}* cada`;
+      lines.push(`• ${item.quantity} × ${productName}${aroma && !productName.toLocaleLowerCase('pt-BR').includes(aroma.toLocaleLowerCase('pt-BR')) ? ` (${inline(aroma)})` : ''} · ${unit} · ${currency(item.quantity * item.unitPrice)}`);
       if (kit) lines.push(`  ${inline(kit)}`);
     }
     if (order.paymentScheduledDate) lines.push(`Vencimento: ${formatDate(order.paymentScheduledDate)}`);
