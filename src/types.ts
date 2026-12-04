@@ -293,6 +293,8 @@ export interface SaleItem {
   productImageUrl?: string;
   quantity: number;
   unitPrice: number;
+  /** Snapshot of the original unit price displayed to the customer; not charged. */
+  originalUnitPrice?: number;
   unitCost: number;
   /** Snapshot of non-labor cost per unit used for financial margin calculations. */
   unitBusinessCost?: number;

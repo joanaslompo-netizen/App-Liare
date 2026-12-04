@@ -42,3 +42,9 @@ Foco aprovado: computador e iPad. Abrir um pedido leva a uma ficha ampla de acom
 - Em **Novo pedido**, selecione o kit e escolha cada aroma. A seleção exige os dois campos. Cada combinação é uma linha comercial com preço próprio; seus aromas aparecem na ficha e nas faturas. Use **Trocar aromas** antes de entregar.
 - O pedido confirmado reserva as variações reais dos componentes. Kits incompletos informam a peça pendente; produzir o componente e atualizar a reserva não muda a escolha. A entrega baixa as peças e a embalagem uma vez. Devolução com reposição repõe apenas as peças.
 - As opções vêm dos modelos cadastrados. Para aroma não cadastrado, crie a variação na família correta antes de incluí-la no pedido. O recurso não cria receitas ou pedidos na base automaticamente.
+
+## Promoção por item na fatura
+
+- No pedido, o preço unitário continua sendo o valor efetivamente cobrado. Ao colocar um preço menor que o do catálogo, o app sugere o valor de tabela como **Preço original na fatura**. É possível preencher, ajustar ou deixar esse campo em branco em cada linha.
+- O preço original fica salvo no pedido e não muda se o catálogo for atualizado. A fatura mostra **De** (valor original riscado) e **Por** (valor unitário promocional em destaque); o subtotal multiplica somente o valor cobrado pela quantidade. Na fatura do WhatsApp a mesma comparação aparece em texto.
+- Descontos gerais, cupons e frete continuam separados. O preço original é informativo e não é aplicado como outro desconto.
