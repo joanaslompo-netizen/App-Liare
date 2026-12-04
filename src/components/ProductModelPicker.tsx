@@ -15,6 +15,7 @@ export function ProductModelPicker({
   availableProductIds,
   stockLabel,
   showPrice = true,
+  includeKits = false,
 }: {
   products: Product[];
   selectedProductId: string;
@@ -26,15 +27,16 @@ export function ProductModelPicker({
   availableProductIds?: string[];
   stockLabel?: string;
   showPrice?: boolean;
+  includeKits?: boolean;
 }) {
   const models = useMemo(
     () => {
-      const models = getProductModels(products, mode);
+      const models = getProductModels(products.filter(p => mode === "sale" && includeKits || !p.kitSlots?.length), mode);
       if (!availableProductIds) return models;
       const allowed = new Set(availableProductIds);
       return models.map(model => ({ ...model, products: model.products.filter(product => allowed.has(product.id)) })).filter(model => model.products.length > 0);
     },
-    [products, mode, availableProductIds],
+    [products, mode, availableProductIds, includeKits],
   );
   const [modelId, setModelId] = useState("");
   const selected = products.find((p) => p.id === selectedProductId);
@@ -73,7 +75,7 @@ export function ProductModelPicker({
             ))}
           </select>}
         </div>
-        {model && model.products.length === 1 ? (
+        {model?.products[0]?.kitSlots?.length ? <p className="py-4 text-sm text-[#75665c]">Aromas escolhidos abaixo</p> : model && model.products.length === 1 ? (
           <div className="min-w-0 text-xs font-semibold text-[#75665c]">
             <span>Aroma</span>
             <p className="mt-1 py-3 text-sm font-normal text-[#352f2b]">
@@ -116,7 +118,7 @@ export function ProductModelPicker({
       </div>
       {selected && mode === "sale" && (
         <p className="text-xs text-[#75665c]">
-          {stockLabel || (stockAvailable == null ? 'Estoque' : 'Disponível no ateliê')}: {stockAvailable ?? selected.currentStock ?? 0} un
+          {selected.kitSlots?.length ? 'Estoque por componente' : `${stockLabel || (stockAvailable == null ? 'Estoque' : 'Disponível no ateliê')}: ${stockAvailable ?? selected.currentStock ?? 0} un`}
           {showPrice && <> · Venda: {formatCurrency(selected.actualPrice)}</>}
           {selected.isPaused ? " · Produto pausado" : ""}
         </p>

@@ -1,3 +1,4 @@
+import { clearReservations, combineComponents, kitLineFields, kitSignature, pickKit, reserveLine, stockReservations, validPackaging } from './configurableKits';
 import type { CreditCard, Customer, DeliveryEvent, FinancialAccount, FinanceBill, FinanceData, FinanceEntry, Material, Product, Production, Purchase, PurchasePayment, Sale, SaleItem, StockMovement } from '../types';
 import { automaticStockMovements, planAutomaticConsumption, validateAutomaticManufacturing } from './automaticManufacturing';
 import { cardFirstDueDate, financialAccounts, monthlyDueDate } from './bankAccounts';
@@ -150,6 +151,7 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     let events = (previous.deliveryHistory || []).map(event => ({ ...event }));
     const auditItems = changes.map(change => {
       const item = previous.items!.find(item => item.id === change.itemId)!;
+      if (item.kitComponents?.length) fail('Para corrigir um kit já entregue, registre a devolução dos componentes pelo pedido.');
       const product = products.find(product => product.id === change.productId);
       const split = getSaleItemFinancialSplit(item, source.products);
       let toRemove = change.difference, cost = 0, labor = 0;
@@ -474,14 +476,33 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     for (const old of previous ? orderItems(migrateFinanceOrder(previous)) : []) {
       const current = sale.items?.find(it => it.id === old.id);
       const delivered = Math.max(0, (old.deliveredQuantity || 0) - (old.returnedQuantity || 0));
-      if ((old.deliveredQuantity || 0) > 0 && (!current || current.productId !== old.productId || current.quantity < delivered || current.unitPrice !== old.unitPrice)) fail('Itens com histórico de entrega preservam produto e preço. Registre devolução ou novo pedido para mudar o combinado.');
-      if (current) Object.assign(current, { deliveredQuantity: old.deliveredQuantity || 0, returnedQuantity: old.returnedQuantity || 0, stockConsumedQuantity: old.stockConsumedQuantity || 0, unitBusinessCost: old.unitBusinessCost ?? current.unitBusinessCost, unitLaborRemuneration: old.unitLaborRemuneration ?? current.unitLaborRemuneration });
+      if ((old.deliveredQuantity || 0) > 0 && (!current || current.productId !== old.productId || kitSignature(current) !== kitSignature(old) || current.quantity < delivered || current.unitPrice !== old.unitPrice)) fail('Itens com histórico de entrega preservam produto e preço. Registre devolução ou novo pedido para mudar o combinado.');
+      if (current) Object.assign(current, { deliveredQuantity: old.deliveredQuantity || 0, returnedQuantity: old.returnedQuantity || 0, stockConsumedQuantity: old.stockConsumedQuantity || 0, unitBusinessCost: (old.deliveredQuantity || 0) > 0 || !current.kitComponents?.length ? old.unitBusinessCost ?? current.unitBusinessCost : current.unitBusinessCost, unitLaborRemuneration: (old.deliveredQuantity || 0) > 0 || !current.kitComponents?.length ? old.unitLaborRemuneration ?? current.unitLaborRemuneration : current.unitLaborRemuneration });
     }
-    sale.items = sale.items!.map(it => ({ ...it, reservedQuantity: 0 }));
+    sale.items = sale.items!.map(it => {
+      const old = previous?.items?.find(row => row.id === it.id && row.productId === it.productId);
+      const template = next.products.find(p => p.id === it.productId);
+      if (old?.kitComponents?.length && kitSignature(old) === kitSignature(it)) {
+        return clearReservations({ ...it, kitComponents: old.kitComponents, kitPackaging: old.kitPackaging,
+          unitCost: old.unitCost, unitBusinessCost: old.unitBusinessCost, unitLaborRemuneration: old.unitLaborRemuneration,
+          totalCost: it.quantity * old.unitCost });
+      }
+      if (!template?.kitSlots?.length) {
+        if (it.kitComponents?.length) fail('A receita deste kit não está disponível.');
+        return clearReservations(it);
+      }
+      if (it.isCustom || !Number.isSafeInteger(it.quantity) || it.quantity < 1 || !validPackaging(template.items)) fail('Confira a quantidade e a composição do kit.');
+      const selected = pickKit(template, Object.fromEntries((it.kitComponents || []).map(c => [c.slotId,c.productId])), next.products);
+      const fields = kitLineFields(template, selected, next.products);
+      return clearReservations({ ...it, ...fields, totalCost: it.quantity * (fields.unitCost || 0) });
+    });
     if (isActiveOrder(sale)) {
       const available = new Map(next.products.map(p => [p.id, p.currentStock || 0]));
-      for (const other of next.sales.filter(s => s.id !== sale.id && isActiveOrder(s))) for (const it of orderItems(other)) { const id = it.isCustom ? it.customProductId : it.productId; if (id) available.set(id, (available.get(id) || 0) - (it.reservedQuantity || 0)); }
-      sale.items = sale.items.map(it => { const id = it.isCustom ? it.customProductId : it.productId; const remaining = Math.max(0, it.quantity - (it.deliveredQuantity || 0) + (it.returnedQuantity || 0)); const reserve = id ? Math.min(remaining, Math.max(0, available.get(id) || 0)) : 0; if (id) available.set(id, (available.get(id) || 0) - reserve); return { ...it, reservedQuantity: reserve }; });
+      for (const other of next.sales.filter(s => s.id !== sale.id && isActiveOrder(s))) {
+        for (const row of orderItems(other)) for (const [id, quantity] of stockReservations(row))
+          available.set(id, (available.get(id) || 0) - quantity);
+      }
+      sale.items = sale.items.map(item => reserveLine(item, available));
     }
     // Delivery is a separate physical operation; editing a form never invents a delivery.
     sale.deliveryStatus = deliveryStatus(sale);
@@ -506,6 +527,68 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     if (!Number.isFinite(command.quantity) || command.quantity <= 0) fail('Informe uma quantidade positiva.');
     const net = (item.deliveredQuantity || 0) - (item.returnedQuantity || 0);
     if (command.quantity > (command.kind === 'delivery' ? item.quantity - net : net)) fail('A quantidade supera o saldo desse item.');
+    if (item.kitComponents?.length) {
+      if (!Number.isSafeInteger(command.quantity)) fail('Informe uma quantidade inteira de kits.');
+      const needed = combineComponents(item.kitComponents);
+      const protectedStock = new Map<string,number>();
+      for (const order of next.sales.filter(isActiveOrder)) {
+        const rows = order.id === sale.id ? sale.items! : orderItems(order);
+        for (const row of rows) {
+          if (order.id === sale.id && row.id === item.id) continue;
+          for (const [id, reserved] of stockReservations(row)) protectedStock.set(id,(protectedStock.get(id) || 0)+reserved);
+        }
+      }
+      for (const [id, quantity] of needed) {
+        const product = next.products.find(p => p.id === id) || fail('Componente do kit não encontrado. Não foi feita nenhuma baixa.');
+        if (command.kind === 'delivery' && (product.currentStock || 0) - (protectedStock.get(id) || 0) < quantity * command.quantity) {
+          const choice = item.kitComponents.find(c => c.productId === id)!;
+          fail(`Estoque insuficiente: ${choice.label} (${choice.aroma}). Produza ou escolha outro aroma antes de entregar.`);
+        }
+      }
+      next.products = next.products.map(p => {
+        const quantity = needed.get(p.id);
+        return quantity && (command.kind === 'delivery' || command.restock)
+          ? { ...p, currentStock: (p.currentStock || 0) + (command.kind === 'delivery' ? -1 : 1) * quantity * command.quantity } : p;
+      });
+      const delta = command.kind === 'delivery' ? -command.quantity : command.restock ? command.quantity : 0;
+      for (const [id, quantity] of needed) next.stockMovements!.push({
+        id: `${command.id}_kit_${id}`, date: command.date, targetId: id, type: 'product', quantity: delta * quantity,
+        reason: command.kind === 'delivery' ? 'Entrega de kit' : command.restock ? 'Devolução de kit ao estoque' : 'Devolução de kit com perda', referenceId: sale.id,
+      });
+      if (command.kind === 'delivery' && item.kitPackaging?.length) {
+        const plan = planAutomaticConsumption(item.kitPackaging, next.materials || [], next.products, command.quantity, {}, protectedStock);
+        if (plan.errors.length || plan.hasStockShortage) fail(plan.errors[0] || 'Estoque insuficiente da embalagem do kit.');
+        validateAutomaticManufacturing(plan.automaticManufacturing, next.productions);
+        next.materials = next.materials?.map(m => {
+          const d = plan.deductions.find(row => row.type === 'material' && row.targetId === m.id);
+          return d ? { ...m, currentStock: Number((m.currentStock - d.quantityTotal).toFixed(4)), updatedAt: command.date } : m;
+        });
+        next.products = next.products.map(p => {
+          const d = plan.deductions.find(row => row.type === 'product' && row.targetId === p.id);
+          return d ? { ...p, currentStock: Number(((p.currentStock || 0) - d.quantityTotal).toFixed(4)) } : p;
+        });
+        next.stockMovements!.push(...plan.deductions.map((d,i) => ({ id:`${command.id}_pack_${i}`,date:command.date,targetId:d.targetId,type:d.type,quantity:-d.quantityTotal,reason:'Embalagem do kit',referenceId:sale.id })));
+        next.stockMovements!.push(...automaticStockMovements(plan.automaticManufacturing,`${command.id}_pack_auto`,command.date,sale.id));
+      }
+      const split = getSaleItemFinancialSplit(item, next.products);
+      const allocations = allocateCents(cents(sale.totalRevenue-(sale.shippingCharged||0)), sale.items!.map(row=>cents(row.quantity*row.unitPrice)));
+      const prior = command.kind === 'return' ? sale.deliveryHistory?.find(e=>e.itemId===item.id&&e.kind==='delivery') : undefined;
+      sale.deliveryHistory = [...(sale.deliveryHistory || []), { ...command,
+        unitBusinessCost: prior?.unitBusinessCost ?? split.businessCostPerUnit,
+        unitLaborRemuneration: prior?.unitLaborRemuneration ?? split.laborRemunerationPerUnit,
+        unitRevenueCents: prior?.unitRevenueCents ?? allocations[sale.items!.indexOf(item)]/item.quantity }];
+      sale.items = sale.items!.map(row => row.id !== item.id ? row : {
+        ...row, deliveredQuantity:(row.deliveredQuantity || 0)+(command.kind==='delivery'?command.quantity:0),
+        returnedQuantity:(row.returnedQuantity || 0)+(command.kind==='return'?command.quantity:0),
+        stockConsumedQuantity: net + (command.kind === 'delivery' ? command.quantity : -command.quantity),
+        reservedQuantity: Math.max(0,(row.reservedQuantity || 0)-(command.kind==='delivery'?command.quantity:0)),
+        kitComponents: row.kitComponents!.map(c=>({...c,reserved:Math.max(0,(c.reserved || 0)-(command.kind==='delivery'?command.quantity*c.quantity:0))})),
+      });
+      sale.deliveryStatus = deliveryStatus(sale); sale.deliveryActualDate = sale.deliveryStatus === 'entregue' ? command.date : undefined; save(sale);
+      validateFinanceData(finance);
+      if(next.sales.some(s=>orderPaid(s,finance)<0))fail('O movimento depende de valores já devolvidos. Confira os estornos antes de continuar.');
+      return next;
+    }
     let productId = item.isCustom ? item.customProductId : item.productId;
     let product = next.products.find(p => p.id === productId);
     if (command.kind === 'delivery' && item.isCustom && !product) {
@@ -517,9 +600,9 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     if (command.kind === 'delivery') {
       if (!product) fail('Produto do pedido não encontrado.');
       const protectedStock = new Map<string, number>();
-      for (const order of next.sales.filter(order => order.id !== sale.id && isActiveOrder(order))) for (const row of orderItems(order)) {
-        const id = row.isCustom ? row.customProductId : row.productId;
-        if (id) protectedStock.set(id, (protectedStock.get(id) || 0) + (row.reservedQuantity || 0));
+      for (const order of next.sales.filter(isActiveOrder)) for (const row of orderItems(order)) {
+        if (order.id === sale.id && !row.kitComponents?.length) continue;
+        for (const [id, quantity] of stockReservations(row)) protectedStock.set(id, (protectedStock.get(id) || 0) + quantity);
       }
       const plan = planAutomaticConsumption([{ id: item.id || product.id, type: 'product', targetId: product.id, name: product.name, unit: 'un', quantity: command.quantity, unitCost: product.unitCostFromBatch || item.unitCost, totalCost: 0 }], next.materials || [], next.products, 1, {}, protectedStock);
       if (plan.errors.length) fail(plan.errors[0]);
@@ -584,7 +667,7 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
         if(paid>restore)entry({id:command.id,kind:'refund',saleId:sale.id,customerId:sale.customerId,amountCents:paid-restore,date:command.date,createdAt:new Date().toISOString(),note:'Cancelamento do pedido',account:'Principal'});
       }
     }
-    save({ ...sale, commercialStatus: 'cancelled', cancelledAt: command.date, items: sale.items!.map(it => ({ ...it, reservedQuantity: 0 })) });
+    save({ ...sale, commercialStatus: 'cancelled', cancelledAt: command.date, items: sale.items!.map(clearReservations) });
   }
   validateFinanceData(finance);
   if(next.sales.some(s=>orderPaid(s,finance)<0))fail('O movimento depende de valores já devolvidos. Confira os estornos antes de continuar.');

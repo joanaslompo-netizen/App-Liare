@@ -1,3 +1,5 @@
+import { kitModels, kitOptions, validPackaging } from '../utils/configurableKits';
+import type { KitSlot } from '../types';
 import { estimateMaterialUnitCost, expandVirtualRecipeItems, getCategoryMaterialOptions, getVirtualMaterialRequirements } from '../utils/virtualMaterials';
 import { ModalFrame } from './ModalFrame';
 import { getEmbeddedRecipeLaborCost, getRecipeItemEmbeddedLaborCost } from "../utils/storage";
@@ -288,6 +290,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     const newStock = Number(adjustStockValue);
     const product = products.find((p) => p.id === id);
 
+    if (product?.kitSlots?.length) { alert('O estoque do kit é controlado pelos componentes.'); closeStockAdjustment(); return; }
     if (!product || !adjustStockValue.trim() || !Number.isFinite(newStock) || newStock < 0) {
       alert('Informe um valor de estoque válido, igual ou maior que zero.');
       return;
@@ -813,11 +816,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             }}
                             className="text-[11px] text-stone-500 hover:text-amber-800 underline cursor-pointer py-2"
                           >
-                            Ajustar
+                            {p.kitSlots?.length ? 'Estoque por componente' : 'Ajustar'}
                           </button>
 
                           {/* Shortcut to produce this recipe */}
-                          {onOpenProduction && (
+                          {onOpenProduction && !p.kitSlots?.length && (
                             <button
                               onClick={() => onOpenProduction(p)}
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg border border-amber-300/80 transition-all cursor-pointer shadow-2xs"
@@ -993,6 +996,13 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
 }) => {
   const isEditing = !!product;
   const [parentRecipeId, setParentRecipeId] = useState(product?.parentRecipeId || '');
+  const [kitEnabled, setKitEnabled] = useState(!!product?.kitSlots?.length);
+  const [kitSlots, setKitSlots] = useState<KitSlot[]>(product?.kitSlots || [
+    { id: 'latinha', label: 'Latinha de 45 g', modelId: '', quantity: 1 },
+    { id: 'difusor', label: 'Difusor para carro', modelId: '', quantity: 1 },
+  ]);
+  const kitFamilies = useMemo(() => kitModels(allProducts.filter(p => p.id !== product?.id)), [allProducts, product?.id]);
+
   const parentRecipe = allProducts.find((p) => p.id === parentRecipeId);
   const [isFamilyMother, setIsFamilyMother] = useState(!!product?.isFamilyMother);
   const motherRecipes = allProducts.filter((p) =>
@@ -1412,6 +1422,13 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
       alert('Informe um nome personalizado ou preencha Produto-base / Família e Variação.');
       return;
     }
+    if (kitEnabled && (parentRecipeId || isFamilyMother ||
+      useProductionStages || parseFloat(batchYield) !== 1 ||
+      !kitSlots.every(slot => slot.label.trim() && kitOptions(allProducts.filter(p => p.id !== product?.id), slot.modelId).length) ||
+      !validPackaging(items))) {
+      alert('Kit: escolha um modelo ativo para cada componente, use rendimento 1 e mantenha só embalagens fixas na composição. Não use receita mãe, etapas ou saldo próprio.');
+      return;
+    }
     if (useProductionStages) {
       if (productionStages.length === 0 || productionStages.some((stage) => !stage.name.trim())) {
         alert('Defina pelo menos uma etapa e dê um nome para todas as etapas da produção.');
@@ -1443,17 +1460,18 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
     const savedProduct: Product = {
       ...product,
       id: product?.id || `prod_${Date.now()}`,
+      kitSlots: kitEnabled ? kitSlots.map(slot => ({...slot,label:slot.label.trim()})) : undefined,
       parentRecipeId: parentRecipeId || undefined,
       isFamilyMother: !parentRecipeId && isFamilyMother,
       name: finalDisplayName,
       customName: customDisplayName || undefined,
       category: (finalCategory || 'Acessórios & Bolsas').trim(),
-      productFamily: productFamily.trim() || undefined,
-      fragrance: fragrance.trim() || undefined,
+      productFamily: kitEnabled ? undefined : productFamily.trim() || undefined,
+      fragrance: kitEnabled ? undefined : fragrance.trim() || undefined,
       fragranceMode,
       description: description.trim() || undefined,
       imageUrl: imageUrl || undefined,
-      isIntermediate: !isFinalProduct,
+      isIntermediate: !kitEnabled && !isFinalProduct,
       items: items.map((item) => ({
         ...item,
         productionStageId: useProductionStages ? item.productionStageId : undefined,
@@ -1483,7 +1501,7 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
       actualPrice: finalActualPrice,
       netProfit: finalActualPrice - businessUnitCost,
       calculatedMarginPercent: finalActualPrice > 0 ? ((finalActualPrice - businessUnitCost) / finalActualPrice) * 100 : 0,
-      currentStock: parsedCurrentStock,
+      currentStock: kitEnabled ? 0 : parsedCurrentStock,
       minStock: parsedMinStock,
       isPaused: product?.isPaused ?? false,
       standardStock: parsedStandardStock,
@@ -1524,6 +1542,22 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
 
         {/* Modal Scrollable Body */}
         <form onSubmit={handleSubmit} className="liare-modal-body overflow-y-auto p-6 space-y-6 flex-1">
+          <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+            <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={kitEnabled} disabled={!!product} onChange={e => setKitEnabled(e.target.checked)} />Kit com aromas escolhidos no pedido</label>
+            {kitEnabled && <>
+              <p className="text-xs text-stone-600">Escolha o modelo de cada componente, sem fixar o aroma. Na composição abaixo adicione somente embalagens fixas, se usar. O estoque é controlado por componente.</p>
+              {kitSlots.map((slot, index) => <div key={slot.id} className="grid gap-2 sm:grid-cols-2">
+                <label className="text-xs font-semibold">Componente {index+1}
+                  <input aria-label={`Nome do componente ${index+1}`} className="mt-1 w-full rounded border border-stone-300 bg-white p-2 text-sm" value={slot.label} onChange={e => setKitSlots(rows => rows.map(row => row.id===slot.id ? {...row,label:e.target.value} : row))}/>
+                </label>
+                <label className="text-xs font-semibold">Modelo do componente {index+1}
+                  <select aria-label={`Modelo do componente ${index+1}`} className="mt-1 w-full rounded border border-stone-300 bg-white p-2 text-sm" value={slot.modelId} onChange={e => setKitSlots(rows => rows.map(row => row.id===slot.id ? {...row,modelId:e.target.value} : row))}>
+                    <option value="">Selecione o modelo</option>{kitFamilies.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                  </select>
+                </label>
+              </div>)}
+            </>}
+          </section>
           {/* 1. Identification & Photo */}
           <div className="flex flex-col sm:flex-row gap-5 items-start">
             {/* Photo Box */}

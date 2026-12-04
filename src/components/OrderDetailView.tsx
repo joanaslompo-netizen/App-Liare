@@ -113,9 +113,9 @@ export function OrderDetailView({ sale, finance, products, customers, settings, 
             const remaining = Math.max(0, item.quantity - netDelivered - (item.reservedQuantity || 0));
             const product = products.find(product => product.id === (item.isCustom ? item.customProductId : item.productId));
             return <div key={item.id} className="py-4 first:pt-0">
-              <div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="text-sm font-semibold">{item.productName}</p><p className="mt-1 text-sm text-[#75665c]">{item.quantity} unidades × {formatCurrency(item.unitPrice)}</p></div><strong className="shrink-0 text-sm">{formatCurrency(item.quantity * item.unitPrice)}</strong></div>
+              <div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="text-sm font-semibold">{item.productName}</p>{item.kitComponents?.map(c=><p key={c.slotId} className="mt-1 text-xs text-[#75665c]">{c.label}: {c.aroma}</p>)}<p className="mt-1 text-sm text-[#75665c]">{item.quantity} unidades × {formatCurrency(item.unitPrice)}</p></div><strong className="shrink-0 text-sm">{formatCurrency(item.quantity * item.unitPrice)}</strong></div>
               <div className="mt-2 flex flex-wrap gap-2 text-xs"><span className="rounded-md bg-[#edf1e5] px-2 py-1 text-[#53613f]">{netDelivered > 0 ? `${netDelivered} entregues · ` : ''}{item.reservedQuantity || 0} separadas{remaining > 0 ? ` · ${remaining} pendentes` : ''}</span>{item.costIncomplete && <span className="rounded-md bg-[#f6f1ec] px-2 py-1 text-[#75665c]">Custo em preparação</span>}</div>
-              {remaining > 0 && !cancelled && !draft && <div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={busy} className="text-xs font-semibold text-[#a86149] disabled:opacity-40" onClick={async () => { setBusy(true); try { if (await save({ ...sale })) setMessage('Reservas atualizadas conforme o estoque disponível. Confira as quantidades restantes.'); } finally { setBusy(false); } }}>Separar estoque disponível</button>{!item.isCustom && product && <button type="button" onClick={() => onProduce(product)} className="text-xs font-semibold text-[#a86149]">Organizar produção</button>}
+              {remaining > 0 && !cancelled && !draft && <div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={busy} className="text-xs font-semibold text-[#a86149] disabled:opacity-40" onClick={async () => { setBusy(true); try { if (await save({ ...sale })) setMessage('Reservas atualizadas conforme o estoque disponível. Confira as quantidades restantes.'); } finally { setBusy(false); } }}>Separar estoque disponível</button>{!item.isCustom && !item.kitComponents?.length && product && <button type="button" onClick={() => onProduce(product)} className="text-xs font-semibold text-[#a86149]">Organizar produção</button>}
                 {item.isCustom && !!item.customRecipeItems?.length && onProduceCustomItem && <button type="button" disabled={busy}
                   aria-label={`Produzir uma unidade de ${item.productName}`} className={secondary}
                   onClick={() => {
@@ -127,6 +127,11 @@ export function OrderDetailView({ sale, finance, products, customers, settings, 
                     finally { setBusy(false); }
                   }}><Package className="h-4 w-4" />Produzir +1</button>}
               </div>}
+              {remaining > 0 && !cancelled && !draft && item.kitComponents?.map(c => {
+                const pending = Math.max(0, remaining * c.quantity - (c.reserved || 0));
+                const component = products.find(p=>p.id===c.productId);
+                return pending ? <div key={c.slotId} className="mt-2 text-xs text-[#8e4c35]">A produzir ou separar: {pending} × {c.label} ({c.aroma}) {component && <button type="button" onClick={()=>onProduce(component)} className="font-semibold underline">Organizar produção</button>}</div> : null;
+              })}
               {item.isCustom && !item.customRecipeItems?.length && remaining > 0 && !cancelled && !draft && <p className="mt-3 text-xs text-[#75665c]">Sem insumos cadastrados: este item pode ser entregue diretamente, sem produção manual.</p>}
               {item.isCustom && item.customRecipeItems?.length ? <details className="mt-3 text-xs text-[#75665c]"><summary className="cursor-pointer">Composição personalizada</summary><ul className="mt-2 space-y-1">{item.customRecipeItems.map((recipe, index) => <li key={recipe.id || index}>{recipe.name} · {recipe.quantity} {recipe.unit}</li>)}</ul></details> : null}
             </div>;

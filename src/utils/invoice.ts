@@ -1,3 +1,4 @@
+import { kitSummary } from './configurableKits';
 import { formatOrderNumber } from './orderNumbers';
 import { AtelierSettings, Customer, Product, Sale } from '../types';
 import { formatCurrency, formatDate, formatNumber } from './formatters';
@@ -101,7 +102,8 @@ const renderItems = (sale: Sale, products: Product[]) => {
   return items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
     const aroma = product?.fragrance || (!item.productId ? 'A definir' : '');
-    return `<tr><td><strong>${escapeHtml(item.productName)}</strong>${aroma ? `<small>Aroma: ${escapeHtml(aroma)}</small>` : ''}</td><td>${escapeHtml(item.quantity)}</td><td>${money(item.unitPrice)}</td><td>${money(item.quantity * item.unitPrice)}</td></tr>`;
+    const composed = 'kitComponents' in item ? kitSummary(item as import('../types').SaleItem) : '';
+    return `<tr><td><strong>${escapeHtml(item.productName)}</strong>${composed ? `<small>${escapeHtml(composed)}</small>` : aroma ? `<small>Aroma: ${escapeHtml(aroma)}</small>` : ''}</td><td>${escapeHtml(item.quantity)}</td><td>${money(item.unitPrice)}</td><td>${money(item.quantity * item.unitPrice)}</td></tr>`;
   }).join('');
 };
 const renderItemsTable = (sale: Sale, products: Product[]) =>

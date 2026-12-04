@@ -1,3 +1,4 @@
+import { stockReservations } from './configurableKits';
 import type { ConsignmentLocation, ConsignmentCountRow, FinanceData, Product, Sale, SaleItem, StockMovement } from '../types';
 import type { LedgerWorkspace } from './financeLedger';
 import { getProductFinancialSplit } from './financials';
@@ -42,7 +43,7 @@ export function consignmentStock(moves: StockMovement[], locationId: string) {
   return [...rows.values()].filter(row => row.quantity > 0);
 }
 export function availableAtelier(product: Product, sales: Sale[]) {
-  const reserved = sales.filter(sale => sale.commercialStatus !== 'cancelled' && sale.commercialStatus !== 'draft').reduce((sum, sale) => sum + (sale.items || []).reduce((n, item) => n + ((item.isCustom ? item.customProductId : item.productId) === product.id ? item.reservedQuantity || 0 : 0), 0), 0);
+  const reserved = sales.filter(sale => sale.commercialStatus !== 'cancelled' && sale.commercialStatus !== 'draft').reduce((sum, sale) => sum + (sale.items || []).reduce((n, item) => n + (stockReservations(item).reduce((acc,[id,qty]) => acc + (id === product.id ? qty : 0),0)), 0), 0);
   return Math.max(0, (product.currentStock || 0) - reserved);
 }
 export function previewConsignmentCheck(moves: StockMovement[], locationId: string, rows: ConsignmentCountRow[], commissionPercent: number) {
