@@ -1769,6 +1769,8 @@ export default function App() {
             materials={materials}
             suppliers={suppliers}
             onSavePurchase={handleSavePurchase}
+            onQuickSaveMaterial={handleSaveMaterial}
+            draftScope={user?.uid || 'offline'}
             onDeletePurchase={handleDeletePurchase}
             onOpenSuppliers={() => setActiveTab('suppliers')}
             openNewPurchaseSignal={homeNewPurchaseSignal}

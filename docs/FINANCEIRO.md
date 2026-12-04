@@ -81,3 +81,9 @@ Não faça pagamentos fictícios na conta real para testar. Se houver divergênc
 - Concorrência simulada usando o serviço real: duas utilizações de R$250 sobre saldo R$300 permitem somente uma, mantendo R$50.
 
 Teste visual em navegador e sincronização numa conta real não foram concluídos neste ambiente. Os testes de interface e de concorrência são simulados e não substituem essa conferência.
+
+### Rascunhos de compras e cadastro rápido
+
+- Em **Compras → Registrar Compra / NF**, use **Salvar rascunho** mesmo com campos incompletos. Fechar uma compra nova com alterações também a guarda. Os rascunhos aparecem separados em **Rascunhos de compras**, neste navegador e para a conta atual. Não entram nos totais, no estoque, nas contas a pagar nem nos pagamentos. A confirmação da compra usa o mesmo ID e limpa o rascunho.
+- Na busca de **Material Comprado**, **Novo material** pede nome e unidade de compra; a categoria é opcional. Ao cadastrar, o material fica selecionado sem apagar os dados da compra. Começa com saldo zero; ao registrar a compra, segue a regra normal de estoque e custo (por exemplo, 2,5 kg entram como 2.500 g se a opção de estoque estiver marcada).
+- Uma linha de compra em preenchimento não é descartada silenciosamente: insira o item, limpe a linha ou guarde como rascunho.
