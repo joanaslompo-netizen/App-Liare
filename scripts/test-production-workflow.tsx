@@ -160,18 +160,22 @@ const childProduction = saved().productions.find(
   (p: any) => p.productId === "child",
 ).id;
 const beforePlanning = JSON.stringify(saved());
-const card = document.querySelector(`#production-item-${motherProduction}`)!;
-await act(async () => { card.querySelector('details')!.open = true; });
-const fullRecord = [...card.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Ver registro completo')!;
+const rows = [...document.querySelectorAll('[data-production-list-row]')];
+const names = rows.map(row=>row.querySelector('h3')?.textContent?.trim());
+assert.deepEqual(names, [...names].sort((a,b)=>a!.localeCompare(b!, 'pt-BR', { sensitivity:'base', numeric:true })));
+assert(rows.every(row=>!row.querySelector('details')), 'A lista compacta não contém os painéis de registro.');
+const openMother = () => click(`[data-advance-production="${motherProduction}"]`);
+await openMother();
+const records = document.querySelector('[aria-label="Registros desta produção"]')!;
+assert(records);
+await act(async () => { records.closest('details')!.open = true; });
+const fullRecord = [...records.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Ver registro completo')!;
 await act(async () => fullRecord.click());
 assert(document.querySelector('[aria-label="Planejamento dos insumos"]'), 'O panorama está no registro completo da produção em andamento.');
 await fill(document.querySelector('[aria-label="Planejamento dos insumos"] input[type="number"]')!, '3');
 assert(document.querySelector('[aria-label="Planejamento: Fabricação"]')?.textContent?.includes('30 g'));
 assert.equal(JSON.stringify(saved()), beforePlanning, 'Consultar o registro e simular unidades não salva alterações na base.');
-await button('Voltar para produção');
-const openMother = () =>
-  click(`[data-advance-production="${motherProduction}"]`);
-await openMother();
+await button('Voltar para as etapas');
 assert.equal(document.querySelector("dialog"), null);
 const stagePage = document.querySelector('.liare-production-detail');
 await fill(
@@ -349,7 +353,7 @@ assert.equal(stock('wax'), 820);
 assert.equal(stock('label'), 82);
 assert.equal(saved().productions.filter((p: any) => p.productId === 'mother').length, 4, 'The original history is preserved.');
 await click('#production-tab-completed');
-assert.equal(document.querySelectorAll('#production-list article').length, 5);
+assert.equal(document.querySelectorAll('#production-list [data-production-list-row]').length, 5);
 assert.deepEqual(alerts, []);
 await act(async () => root.unmount());
 console.log(

@@ -347,6 +347,18 @@ export const ViewProductionModal: React.FC<ViewProductionModalProps> = ({
             </div>
           </div>
 
+          {production.stockTrackingEnabled === false && <p className="text-xs text-stone-600">Registro sem movimentação de estoque.</p>}
+          {production.status !== 'in_progress' && !!production.stageProgress?.length && (
+            <section className="rounded-xl border border-stone-200 p-3 text-sm" aria-label="Etapas registradas">
+              <h5 className="font-semibold text-stone-800">Etapas registradas</h5>
+              <ul className="mt-1 divide-y divide-stone-100">
+                {[...production.stageProgress].sort((a,b)=>a.order-b.order).map(stage=><li key={stage.stageId} className="flex justify-between gap-2 py-1.5 text-xs text-stone-600">
+                  <span>{stage.stageName}</span><span className="shrink-0 tabular-nums">{formatNumber(stage.completedQuantity)}/{formatNumber(stage.plannedQuantity)} un</span>
+                </li>)}
+              </ul>
+            </section>
+          )}
+
           {/* Financial summary */}
           <div className="grid grid-cols-2 gap-4">
             <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200">
@@ -364,6 +376,7 @@ export const ViewProductionModal: React.FC<ViewProductionModalProps> = ({
               <span className="text-lg font-bold text-stone-900">
                 {formatCurrency(production.totalCost)}
               </span>
+              {production.plannedTotalCost != null && <p className="text-xs text-stone-600">Previsto: {formatCurrency(production.plannedTotalCost)}</p>}
             </div>
           </div>
 
