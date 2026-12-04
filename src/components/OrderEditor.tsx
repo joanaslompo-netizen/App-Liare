@@ -1,3 +1,5 @@
+import { KitAromaPicker } from './KitAromaPicker';
+import { kitLineFields, kitSummary, pickKit } from '../utils/configurableKits';
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, ArrowLeftRight } from 'lucide-react';
 import type { Customer, DiscountCode, Product, Sale, SaleItem } from '../types';
@@ -53,6 +55,7 @@ export function OrderEditor({
   }));
   const updateDetails = (patch: Partial<typeof details>) => setDetails(current => ({ ...current, ...patch }));
   const [originalItems] = useState(() => migrateFinanceOrder(sale).items!);
+  const [kitChoices,setKitChoices] = useState<Record<string,string>>({});
   const [items, setItems] = useState(originalItems);
   const [selected, setSelected] = useState<Product | null>(null);
   const [replacementId, setReplacementId] = useState<string | null>(null);
@@ -92,6 +95,7 @@ export function OrderEditor({
   const update = (id: string, patch: Partial<SaleItem>) => setItems(previous => previous.map(item => item.id === id ? { ...item, ...patch } : item));
   const clearItem = () => {
     setSelected(null);
+    setKitChoices({});
     setReplacementId(null);
     setCustomName('');
     setCustomPrice('');
@@ -100,6 +104,9 @@ export function OrderEditor({
 
   const add = () => {
     if ((!custom && !selected) || (custom && (!customName.trim() || !customPrice || !Number.isFinite(Number(customPrice)) || Number(customPrice) < 0))) return;
+    let kitFields: Partial<SaleItem> = {};
+    try { if (selected && !custom) kitFields = kitLineFields(selected,pickKit(selected,kitChoices,products),products); }
+    catch (error) { setError(error instanceof Error ? error.message : 'Escolha os aromas do kit.'); return; }
     const split = selected && !custom ? getProductFinancialSplit(selected) : null;
     const item: SaleItem = custom ? {
       id: newId(), productId: '', productName: customName.trim(), isCustom: true,
@@ -111,7 +118,13 @@ export function OrderEditor({
       unitBusinessCost: split!.businessCostPerUnit, unitLaborRemuneration: split!.laborRemunerationPerUnit,
       totalCost: split!.businessCostPerUnit + split!.laborRemunerationPerUnit,
     };
-    setItems(previous => replacementId ? previous.map(old => old.id === replacementId ? item : old) : [...previous, item]);
+    Object.assign(item,kitFields);
+    setItems(previous => replacementId ? previous.map(old => {
+      if (old.id !== replacementId) return old;
+      if (old.kitComponents?.length && item.productId === old.productId && item.kitComponents?.length)
+        return { ...item, id: old.id, quantity: old.quantity, unitPrice: old.unitPrice, totalCost: item.unitCost * old.quantity };
+      return item;
+    }) : [...previous, item]);
     clearItem();
   };
 
@@ -230,7 +243,7 @@ export function OrderEditor({
               const delivered = (item.deliveredQuantity || 0) > 0;
               return <div key={item.id} className="rounded-xl border border-[#e5dad1] p-4" data-order-item={item.id}>
                 <div className="mb-3 flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">{item.isCustom && !delivered ? <label className="block text-xs text-[#75665c]">Nome do personalizado<input aria-label={`Nome de ${item.productName}`} className={`${field} mt-1`} value={item.productName} onChange={e => update(item.id!, { productName: e.target.value })} /></label> : <p className="text-sm font-semibold">{item.productName}</p>}{item.isCustom && <span className="text-xs text-[#75665c]">Personalizado · {item.customRecipeItems?.length ? 'composição cadastrada' : 'composição a definir'}</span>}</div>
+                  <div className="min-w-0 flex-1">{item.isCustom && !delivered ? <label className="block text-xs text-[#75665c]">Nome do personalizado<input aria-label={`Nome de ${item.productName}`} className={`${field} mt-1`} value={item.productName} onChange={e => update(item.id!, { productName: e.target.value })} /></label> : <p className="text-sm font-semibold">{item.productName}</p>}{kitSummary(item) && <p className="text-xs text-[#75665c]">{kitSummary(item)}</p>}{item.isCustom && <span className="text-xs text-[#75665c]">Personalizado · {item.customRecipeItems?.length ? 'composição cadastrada' : 'composição a definir'}</span>}</div>
                   <button type="button" disabled={delivered || busy} title={delivered ? 'Item com histórico de entrega' : 'Remover item'} aria-label={`Remover ${item.productName}`} onClick={() => { setItems(previous => previous.filter(old => old.id !== item.id)); if (replacementId === item.id) setReplacementId(null); }} className="rounded-lg p-2 text-[#956350] hover:bg-[#f6f1ec] disabled:opacity-30"><Trash2 className="h-4 w-4" /></button>
                 </div>
                 <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -238,7 +251,7 @@ export function OrderEditor({
                   <label className="text-xs text-[#75665c]">Preço unitário (R$)<input aria-label={`Preço de ${item.productName}`} required type="number" min="0" step="0.01" disabled={delivered} className={`${field} mt-1 disabled:bg-[#f6f1ec]`} value={Number.isFinite(item.unitPrice) ? item.unitPrice : ''} onChange={e => update(item.id!, { unitPrice: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
                   <strong className="pb-3 text-sm">{formatCurrency(Number.isFinite(item.quantity * item.unitPrice) ? item.quantity * item.unitPrice : 0)}</strong>
                 </div>
-                {!delivered && <button type="button" className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#a86149]" onClick={() => { setReplacementId(item.id!); setSelected(null); setCustom(false); }}><ArrowLeftRight className="h-3.5 w-3.5" />Trocar produto</button>}
+                {!delivered && <button type="button" className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#a86149]" onClick={() => { setReplacementId(item.id!); setSelected(item.kitComponents?.length ? products.find(p=>p.id===item.productId) || null : null); setKitChoices(Object.fromEntries((item.kitComponents || []).map(c => [c.slotId,c.productId]))); setCustom(false); }}><ArrowLeftRight className="h-3.5 w-3.5" />{item.kitComponents?.length ? 'Trocar aromas' : 'Trocar produto'}</button>}
               </div>;
             })}</div>
             {corrections.length > 0 && <section aria-label="Correção das entregas registradas" className="space-y-3 rounded-xl border border-[#d8c8ba] bg-[#faf6f1] p-4 text-sm text-[#57493f]">
@@ -250,7 +263,8 @@ export function OrderEditor({
             <div className="space-y-3 rounded-xl bg-[#f6f1ec] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{replacementId ? 'Escolha o produto substituto' : 'Adicionar outro item'}</h4><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={custom} onChange={e => { setCustom(e.target.checked); setSelected(null); }} />Personalizado</label></div>
               {custom ? <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-[#75665c]">Nome<input className={`${field} mt-1`} value={customName} onChange={e => setCustomName(e.target.value)} /></label><label className="text-xs text-[#75665c]">Preço unitário (R$)<input type="number" min="0" step="0.01" className={`${field} mt-1`} value={customPrice} onChange={e => setCustomPrice(e.target.value)} /></label></div>
-                : <ProductModelPicker id="detail-product-search" products={products} selectedProductId={selected?.id || ''} onSelectProduct={setSelected} />}
+                 : <><ProductModelPicker id="detail-product-search" includeKits products={products} selectedProductId={selected?.id || ''} onSelectProduct={p=>{setSelected(p);setKitChoices({});}} />
+                {!!selected?.kitSlots?.length && <KitAromaPicker kit={selected} products={products} choices={kitChoices} onChange={setKitChoices} />}</>}
               <div className="flex gap-3"><button type="button" onClick={add} disabled={busy || (custom ? !customName.trim() || customPrice === '' : !selected)} className={secondary}><Plus className="mr-1 inline h-4 w-4" />{replacementId ? 'Substituir item' : 'Adicionar item'}</button>{pendingItem && <button type="button" className="text-sm text-[#75665c] underline" onClick={clearItem}>Limpar seleção</button>}</div>
             </div>
 

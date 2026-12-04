@@ -1,3 +1,4 @@
+import { withoutReservations } from './configurableKits';
 import type { Sale, SaleItem } from '../types';
 import { canonicalJSON } from '../services/workspaceRecordStore';
 
@@ -11,7 +12,7 @@ export interface OrderQuantityCorrectionOptions {
 /** Payment projections and stock reservations may refresh without editing an order. */
 export const orderQuantityFingerprint = (sale: Sale) => canonicalJSON({
   ...sale, amountPaid: undefined, paymentStatus: undefined, paymentLabel: undefined,
-  items: sale.items?.map(({ reservedQuantity, ...item }) => item),
+  items: sale.items?.map(withoutReservations),
 });
 
 export const quantityCorrections = (original: Sale, items: SaleItem[]) => (original.items || []).flatMap(old => {

@@ -124,7 +124,23 @@ export interface ProductionStageDefinition {
   laborMinutes: number;
 }
 
+export interface KitSlot {
+  id: string;
+  label: string;
+  modelId: string;
+  quantity: number;
+}
+export interface KitComponent {
+  slotId: string;
+  productId: string;
+  label: string;
+  aroma: string;
+  quantity: number;
+  reserved: number;
+}
 export interface Product {
+  /** Configured during ordering, not manufactured or counted as a separate stock item. */
+  kitSlots?: KitSlot[];
   id: string;
   /** Receita mãe que fornece composição e preço de venda; aroma e estoque continuam individuais. */
   parentRecipeId?: string;
@@ -266,6 +282,8 @@ export type DeliveryStatus = 'entregue' | 'pendente_entrega' | 'parcial';
 export type PaymentStatus = 'pago' | 'pendente_pagamento';
 
 export interface SaleItem {
+  kitComponents?: KitComponent[];
+  kitPackaging?: RecipeItem[];
   deliveredQuantity?: number;
   returnedQuantity?: number;
   costIncomplete?: boolean;

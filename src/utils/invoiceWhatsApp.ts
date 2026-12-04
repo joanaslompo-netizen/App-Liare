@@ -1,3 +1,4 @@
+import { kitSummary } from './configurableKits';
 import type { AtelierSettings, Customer, Product, Sale } from '../types';
 import { formatCurrency, formatDate } from './formatters';
 import { getGroupedInvoiceTotals, getInvoiceCustomerKey, getInvoiceDiscountBreakdown, getInvoiceDiscountLabel, getInvoiceSelectionError, getInvoiceTotals } from './invoice';
@@ -52,7 +53,9 @@ export function buildInvoiceWhatsAppMessage(orders: Sale[], settings: AtelierSet
     for (const item of items) {
       const aroma = products.find(product => product.id === item.productId)?.fragrance;
       const productName = inline(item.productName);
+      const kit = 'kitComponents' in item ? kitSummary(item as import('../types').SaleItem) : '';
       lines.push(`• ${item.quantity} × ${productName}${aroma && !productName.toLocaleLowerCase('pt-BR').includes(aroma.toLocaleLowerCase('pt-BR')) ? ` (${inline(aroma)})` : ''} · ${currency(item.unitPrice)} cada · ${currency(item.quantity * item.unitPrice)}`);
+      if (kit) lines.push(`  ${inline(kit)}`);
     }
     if (order.paymentScheduledDate) lines.push(`Vencimento: ${formatDate(order.paymentScheduledDate)}`);
     if (order.deliveryActualDate || order.deliveryScheduledDate) lines.push(`Entrega ${order.deliveryActualDate ? 'realizada' : 'prevista'}: ${formatDate(order.deliveryActualDate || order.deliveryScheduledDate!)}`);

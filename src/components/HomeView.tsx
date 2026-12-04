@@ -112,6 +112,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const byProduct = new Map<string, { key: string; name: string; quantity: number; sale: Sale }>();
       for (const item of orderItems(sale)) {
         const delivered = (item.deliveredQuantity ?? item.stockConsumedQuantity ?? (sale.deliveryStatus === 'entregue' ? item.quantity : 0)) - (item.returnedQuantity || 0);
+        if (item.kitComponents?.length) {
+          for (const c of item.kitComponents) {
+            const missing = Math.max(0, (item.quantity-delivered)*c.quantity - (c.reserved || 0));
+            if (!missing) continue;
+            const previous = byProduct.get(c.productId);
+            byProduct.set(c.productId,{key:`${sale.id}:${c.productId}`,name:`${c.label} · ${c.aroma}`,quantity:(previous?.quantity || 0)+missing,sale});
+          }
+          continue;
+        }
         const missing = Math.max(0, item.quantity - delivered - (item.reservedQuantity || 0));
         if (!missing) continue;
         const key = item.isCustom ? item.customProductId || item.id || sale.id : item.productId;

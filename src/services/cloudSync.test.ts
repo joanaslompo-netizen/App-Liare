@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import * as protocol from './workspaceRecordStore';
 import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { withoutReservations } from '../utils/configurableKits';
 import * as workspaceConfig from '../config/workspace';
 import * as ledger from '../utils/financeLedger';
 import { consignmentFingerprint, consignmentStock, consignmentStockFingerprint } from '../utils/consignments';
@@ -33,7 +34,7 @@ const firestore:any={doc:(_:unknown,...path:string[])=>path.join('/'),getDocFrom
 }};
 function compile(path:string,imports:Record<string,any>){const source=fs.readFileSync(new URL(path,import.meta.url),'utf8');const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const exports:any={};new Function('require','exports',compiled)((name:string)=>name in imports?imports[name]:assert.fail(`Unexpected import ${name}`),exports);return exports;}
 const adapter=compile('./firestoreRecordAdapter.ts',{'firebase/firestore':firestore,'./workspaceRecordStore':protocol,'./cloudQuotaGuard':{cloudQuotaGuard}});
-const service=compile('./cloudSync.ts',{'firebase/firestore':firestore,'../lib/firebase':{db:{}},'../utils/financeLedger':ledger,'../config/workspace':workspaceConfig,'./workspaceRecordStore':protocol,'./firestoreRecordAdapter':adapter,'./cloudQuotaGuard':{cloudQuotaGuard}});
+const service=compile('./cloudSync.ts',{'firebase/firestore':firestore,'../lib/firebase':{db:{}},'../utils/financeLedger':ledger,'../utils/configurableKits':{withoutReservations},'../config/workspace':workspaceConfig,'./workspaceRecordStore':protocol,'./firestoreRecordAdapter':adapter,'./cloudQuotaGuard':{cloudQuotaGuard}});
 const local=structuredClone(cloud),base=service.createWorkspaceSyncBase(local);
 const results=await Promise.allSettled(['a','b'].map(id=>service.executeFinanceInCloud('test',local,base,{type:'entry',entry:ledger.makeEntry('credit_use',250,{id:`use_${id}`,saleId:id,customerId:'c'})})));
 assert.equal(results.filter(r=>r.status==='fulfilled').length,1);

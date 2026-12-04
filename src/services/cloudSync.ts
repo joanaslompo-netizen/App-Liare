@@ -1,3 +1,4 @@
+import { withoutReservations } from '../utils/configurableKits';
 import { createRecordStore, HEAD_ID, LEGACY_ID, WorkspaceRevisionError, canonicalJSON, decodeRecordHead, digest } from './workspaceRecordStore';
 import { firestoreRecordAdapter } from './firestoreRecordAdapter';
 import { cloudQuotaGuard } from './cloudQuotaGuard';
@@ -164,7 +165,7 @@ export function mergeWorkspaceData(
   const editedSales: Sale[] = [];
   const same = (left: unknown, right: unknown) => canonicalJSON(sanitizeForFirestore(left ?? null)) === canonicalJSON(sanitizeForFirestore(right ?? null));
   // Reservations are derived from current stock, rather than a competing edit.
-  const orderContent = (sale?: Sale) => sale && ({ ...sale, items: sale.items?.map(({ reservedQuantity, ...item }) => item) });
+  const orderContent = (sale?: Sale) => sale && ({ ...sale, items: sale.items?.map(withoutReservations) });
   const sameOrder = (left?: Sale, right?: Sale) => same(orderContent(left), orderContent(right));
   for (const sale of compactWorkspaceForCloud(local).sales) {
     const stored = base.entities.sales[sale.id];

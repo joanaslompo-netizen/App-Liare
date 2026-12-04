@@ -1,3 +1,4 @@
+import { stockReservations } from './utils/configurableKits';
 import { applyProductionStageAdvances, type ProductionStageAdvance } from './utils/productionFlow';
 import { planAutomaticConsumption, automaticStockMovements, validateAutomaticManufacturing } from './utils/automaticManufacturing';
 import {syncFailureKind,retryDelay} from './services/syncRetryPolicy';
@@ -1316,7 +1317,7 @@ export default function App() {
   const handleReserveSaleItem = useCallback((saleId: string, itemId: string): number | null => {
     const sale = sales.find((s) => s.id === saleId);
     const item = sale?.items?.find((saleItem) => saleItem.id === itemId);
-    if (!sale || !item) return null;
+    if (!sale || !item || item.kitComponents?.length) return null;
 
     if (sale.deliveryStatus === 'entregue') {
       alert('Este pedido já foi entregue.');
@@ -1338,9 +1339,7 @@ export default function App() {
     const reservedAcrossOrders = sales.reduce((total, currentSale) => {
       if (currentSale.deliveryStatus === 'entregue' || !currentSale.items) return total;
       return total + currentSale.items.reduce((sum, currentItem) => {
-        const currentStockProductId = currentItem.isCustom ? currentItem.customProductId : currentItem.productId;
-        if (currentStockProductId !== stockProductId) return sum;
-        return sum + (currentItem.reservedQuantity || 0);
+        return stockReservations(currentItem).reduce((n,[id,qty])=>n+(id===stockProductId?qty:0),sum);
       }, 0);
     }, 0);
 
@@ -1380,7 +1379,7 @@ export default function App() {
   const handleReleaseSaleItemReservation = useCallback((saleId: string, itemId: string): number | null => {
     const sale = sales.find((s) => s.id === saleId);
     const item = sale?.items?.find((saleItem) => saleItem.id === itemId);
-    if (!sale || !item) return null;
+    if (!sale || !item || item.kitComponents?.length) return null;
 
     if (sale.deliveryStatus === 'entregue') {
       alert('Não é possível liberar uma reserva de um pedido já entregue.');
