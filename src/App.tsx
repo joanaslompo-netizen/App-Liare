@@ -816,7 +816,24 @@ export default function App() {
   // ----------------------------------------------------
   // Product Handlers
   // ----------------------------------------------------
+  const canConvertToKit = useCallback((prod: Product) => {
+    const ws = workspaceRef.current;
+    return (prod.currentStock || 0) === 0 && !prod.isCustomRecipe &&
+      !ws.sales.some(order => order.productId === prod.id || order.items?.some(row =>
+        row.productId === prod.id || row.customProductId === prod.id ||
+        row.kitComponents?.some(c=>c.productId===prod.id) ||
+        row.customRecipeItems?.some(r=>r.type==='product' && r.targetId===prod.id))) &&
+      !ws.productions.some(batch => batch.productId === prod.id) &&
+      !ws.products.some(p => p.id!==prod.id && (p.parentRecipeId===prod.id ||
+        p.items.some(row=>row.type==='product' && row.targetId===prod.id))) &&
+      !ws.materials.some(m=>m.recipeItems?.some(row=>row.type==='product' && row.targetId===prod.id));
+  }, []);
   const handleSaveProduct = useCallback((prod: Product) => {
+    const current = workspaceRef.current.products.find(p=>p.id===prod.id);
+    if (prod.kitSlots?.length && current && !current.kitSlots?.length && !canConvertToKit(current)) {
+      alert('Esta receita tem estoque, vínculos ou histórico. Crie um novo kit para preservar os registros.');
+      return false;
+    }
     setProducts((prev) => {
       const idx = prev.findIndex((p) => p.id === prod.id);
       let updated: Product[];
@@ -839,7 +856,7 @@ export default function App() {
       // Cascade recalculate other products that might use this product as a sub-product (component)!
       return cascadeRecalculateAllProducts(materials, updated);
     });
-  }, [materials]);
+  }, [materials, canConvertToKit]);
 
   const handleDeleteProduct = useCallback((id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id).map((p) =>
@@ -1726,6 +1743,7 @@ export default function App() {
             defaultFixedCostPercent={settings.defaultFixedCostPercent}
             defaultProfitMargin={settings.defaultProfitMargin}
             onSaveProduct={handleSaveProduct}
+            canConvertToKit={canConvertToKit}
             onDeleteProduct={handleDeleteProduct}
             onDuplicateProduct={handleDuplicateProduct}
             onQuickStockChange={handleQuickProductStockChange}

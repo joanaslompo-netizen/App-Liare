@@ -38,7 +38,7 @@ Foco aprovado: computador e iPad. Abrir um pedido leva a uma ficha ampla de acom
 
 ## Kit presente com dois aromas escolhidos no pedido
 
-- Em **Receitas**, cadastre uma nova peça com **Kit com aromas escolhidos no pedido**. Informe o nome, escolha o modelo da latinha de 45 g e do difusor para carro e defina o preço. O kit rende 1 e não tem estoque próprio. Se necessário, adicione, na receita, somente materiais fixos de embalagem.
+- Em **Receitas**, cadastre uma nova peça com **Kit com aromas escolhidos no pedido**. Informe o nome, escolha o modelo da latinha de 45 g e do difusor para carro e defina o preço. O kit rende 1 e não tem estoque próprio. Uma receita existente sem saldo, histórico ou vínculos pode ser convertida no mesmo formulário, sem duplicar o cadastro. Se necessário, adicione, na receita, somente materiais fixos de embalagem.
 - Em **Novo pedido**, selecione o kit e escolha cada aroma. A seleção exige os dois campos. Cada combinação é uma linha comercial com preço próprio; seus aromas aparecem na ficha e nas faturas. Use **Trocar aromas** antes de entregar.
 - O pedido confirmado reserva as variações reais dos componentes. Kits incompletos informam a peça pendente; produzir o componente e atualizar a reserva não muda a escolha. A entrega baixa as peças e a embalagem uma vez. Devolução com reposição repõe apenas as peças.
 - As opções vêm dos modelos cadastrados. Para aroma não cadastrado, crie a variação na família correta antes de incluí-la no pedido. O recurso não cria receitas ou pedidos na base automaticamente.

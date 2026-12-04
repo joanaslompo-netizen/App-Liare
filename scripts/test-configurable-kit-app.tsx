@@ -94,3 +94,18 @@ await act(async()=>sform.dispatchEvent(new dom.window.Event('submit',{bubbles:tr
 assert(edited);assert.equal(edited.items[0].id,saved.items[0].id);assert.equal(edited.items[0].kitComponents[1].productId,'difusor2');assert.equal(edited.totalRevenue,130);
 await act(async()=>editor.unmount());
 console.log('Edição do pedido: troca de aroma mantém o item, quantidade e preço.');
+
+const retrofit = createRoot(document.querySelector('#root')!);
+const existing={...product,id:'existing',actualPrice:40,kitSlots:undefined,batchYield:1,useProductionStages:false};
+let converted:any;
+await act(async()=>retrofit.render(<ProductsView products={[existing,one,two,three]} materials={[material]} defaultHourlyRate={0} defaultFixedCostPercent={0} defaultProfitMargin={0}
+  canConvertToKit={p=>p.id===existing.id} onSaveProduct={value=>{converted=value;}} onDeleteProduct={noop} onDuplicateProduct={noop} />));
+await act(async()=>(document.querySelector('#btn-edit-product-existing') as HTMLButtonElement).click());
+const editForm=document.querySelector('.liare-form-dialog form')!;
+await act(async()=>[...editForm.querySelectorAll('label')].find(e=>e.textContent?.includes('Kit com aromas escolhidos no pedido'))!.querySelector('input')!.click());
+await change(editForm.querySelector('[aria-label="Modelo do componente 1"]')!,'family:Latinha de 45 g');
+await change(editForm.querySelector('[aria-label="Modelo do componente 2"]')!,'family:Difusor para carro');
+await act(async()=>editForm.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
+assert(converted,lastAlert);assert.equal(converted.id,existing.id);assert.equal(converted.actualPrice,40);assert.equal(converted.kitSlots.length,2);
+await act(async()=>retrofit.unmount());
+console.log('Receita existente elegível mantém seu cadastro e preço na conversão.');
