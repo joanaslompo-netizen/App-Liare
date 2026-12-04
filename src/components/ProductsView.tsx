@@ -86,7 +86,8 @@ interface ProductsViewProps {
   defaultHourlyRate: number;
   defaultFixedCostPercent: number;
   defaultProfitMargin: number;
-  onSaveProduct: (product: Product) => void;
+  onSaveProduct: (product: Product) => void | boolean;
+  canConvertToKit?: (product: Product) => boolean;
   onDeleteProduct: (id: string) => void;
   onDuplicateProduct: (product: Product) => void;
   onQuickStockChange?: (id: string, delta: number) => void;
@@ -102,6 +103,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   defaultFixedCostPercent,
   defaultProfitMargin,
   onSaveProduct,
+  canConvertToKit,
   onDeleteProduct,
   onDuplicateProduct,
   onQuickStockChange,
@@ -895,6 +897,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <ProductRecipeModal
           isOpen={isModalOpen}
           product={editingProduct}
+          allowKitConversion={!!editingProduct && !!canConvertToKit?.(editingProduct)}
           allProducts={products}
           allMaterials={materials}
           existingCategories={categories}
@@ -903,8 +906,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           defaultProfitMargin={defaultProfitMargin}
           onClose={() => setIsModalOpen(false)}
           onSave={(saved) => {
-            onSaveProduct(saved);
-            setIsModalOpen(false);
+            if (onSaveProduct(saved) !== false) setIsModalOpen(false);
           }}
         />
       )}
@@ -973,6 +975,7 @@ const getAutomaticFragranceFromRecipe = (items: RecipeItem[], materials: Materia
 interface ProductRecipeModalProps {
   isOpen: boolean;
   product: Product | null;
+  allowKitConversion: boolean;
   allProducts: Product[];
   allMaterials: Material[];
   existingCategories?: string[];
@@ -985,6 +988,7 @@ interface ProductRecipeModalProps {
 
 const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
   product,
+  allowKitConversion,
   allProducts,
   allMaterials,
   existingCategories = [],
@@ -1422,6 +1426,10 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
       alert('Informe um nome personalizado ou preencha Produto-base / Família e Variação.');
       return;
     }
+    if (kitEnabled && product && !product.kitSlots?.length && !allowKitConversion) {
+      alert('Esta receita tem estoque ou histórico. Cadastre um novo kit para manter os registros anteriores.');
+      return;
+    }
     if (kitEnabled && (parentRecipeId || isFamilyMother ||
       useProductionStages || parseFloat(batchYield) !== 1 ||
       !kitSlots.every(slot => slot.label.trim() && kitOptions(allProducts.filter(p => p.id !== product?.id), slot.modelId).length) ||
@@ -1543,7 +1551,7 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
         {/* Modal Scrollable Body */}
         <form onSubmit={handleSubmit} className="liare-modal-body overflow-y-auto p-6 space-y-6 flex-1">
           <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={kitEnabled} disabled={!!product} onChange={e => setKitEnabled(e.target.checked)} />Kit com aromas escolhidos no pedido</label>
+            <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={kitEnabled} disabled={!!product && (!!product.kitSlots?.length || !allowKitConversion)} onChange={e => setKitEnabled(e.target.checked)} />Kit com aromas escolhidos no pedido</label>
             {kitEnabled && <>
               <p className="text-xs text-stone-600">Escolha o modelo de cada componente, sem fixar o aroma. Na composição abaixo adicione somente embalagens fixas, se usar. O estoque é controlado por componente.</p>
               {kitSlots.map((slot, index) => <div key={slot.id} className="grid gap-2 sm:grid-cols-2">
