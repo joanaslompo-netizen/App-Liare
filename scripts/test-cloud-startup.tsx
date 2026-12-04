@@ -21,7 +21,7 @@ const deferred = () => {
   const promise = new Promise<any>(done => { resolve = done; });
   return { promise, resolve };
 };
-const scenario = { profile: deferred(), cloud: deferred(), reads: 0, subscriptions: new Set<any>(), auth: new Set<any>() };
+const scenario = { profile: deferred(), cloud: deferred(), reads: 0, baseBuilds: 0, subscriptions: new Set<any>(), auth: new Set<any>() };
 (globalThis as any).__cloudStartup = scenario;
 const mocks: Record<string, string> = {
   firebase: `
@@ -40,7 +40,7 @@ const mocks: Record<string, string> = {
     export const subscribeToWorkspace=(_uid,onData)=>{s.subscriptions.add(onData);return ()=>s.subscriptions.delete(onData);};
     export const uploadWorkspaceToCloud=async()=>{throw Error('Unexpected write');};
     export const executeFinanceInCloud=async()=>{throw Error('Unexpected finance write');};
-    export const createWorkspaceSyncBase=()=>({schema:1,entities:{},settings:'',paymentMethods:''});
+    export const createWorkspaceSyncBase=()=>{s.baseBuilds++;return {schema:1,entities:{},settings:'',paymentMethods:''};};
     export const compactWorkspaceForCloud=data=>data;
     export const mergeWorkspaceData=(_base,local)=>local;
     export class CloudSyncConflictError extends Error {} export class OrderSyncConflictError extends Error {}`,
@@ -66,6 +66,7 @@ const click = async (text: string) => {
   await act(async () => button.click());
 };
 await act(async () => root.render(<StrictMode><App /></StrictMode>));
+assert.equal(workspaceStorage.getItem('atelie_cloud_sync_pending_v1'),null,'Uma inicialização sem edição não deve entrar na fila de backup.');
 assert.equal(scenario.reads, 1, 'A busca inicia mesmo com o perfil sem resposta; StrictMode não duplica a inicialização.');
 await act(async () => (document.querySelector('[aria-label="Configurações do Ateliê"]') as HTMLElement).click());
 await click('Gerenciar Aparelhos Conectados');
@@ -85,6 +86,7 @@ await act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubble
 await act(async () => scenario.cloud.resolve({ ...fixture, revision: 2, settings: { ...DEFAULT_SETTINGS, atelierName: 'Versão da nuvem' } }));
 assert.equal(JSON.parse(workspaceStorage.getItem('atelie_workspace_finance_v1')!).settings.atelierName, 'Edição durante a espera', 'A resposta tardia não sobrescreve a edição local.');
 assert.equal(scenario.subscriptions.size, 1);
+assert.equal(scenario.baseBuilds, 1, 'O índice de comparação é calculado uma vez e reaproveitado ao persistir.');
 await act(async () => root.unmount());
 assert.equal(scenario.subscriptions.size, 0, 'Nenhum listener vaza ao sair.');
 

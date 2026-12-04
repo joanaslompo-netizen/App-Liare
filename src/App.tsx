@@ -104,9 +104,9 @@ const readStoredCloudBase = (): WorkspaceSyncBase | null => {
   }
 };
 
-const storeCloudBase = (workspace: WorkspaceData) => {
+const storeCloudBase = (base: WorkspaceSyncBase) => {
   try {
-    localStorage.setItem(CLOUD_SYNC_BASE_KEY, JSON.stringify(createWorkspaceSyncBase(workspace)));
+    localStorage.setItem(CLOUD_SYNC_BASE_KEY, JSON.stringify(base));
   } catch (error) {
     console.warn('Não foi possível guardar a base local da sincronização:', error);
   }
@@ -167,7 +167,8 @@ export default function App() {
   const cloudWorkspaceRef = useRef<WorkspaceData | null>(null);
   const hasLoadedCloudRef = useRef(false);
   const hasLocalChangesRef = useRef(localStorage.getItem(CLOUD_SYNC_PENDING_KEY) === 'true');
-  const cloudBaseRef = useRef<WorkspaceSyncBase | null>(readStoredCloudBase());
+  const [initialCloudBase] = useState(readStoredCloudBase);
+  const cloudBaseRef = useRef(initialCloudBase);
   const workspaceRef = useRef<WorkspaceData>({
     materials, products, purchases, productions, sales, customers,
     paymentMethods, suppliers, settings, todos, projects, finance, stockMovements,
@@ -178,7 +179,7 @@ export default function App() {
   const syncRetryAttemptRef = useRef(0);
   const syncAgainRef = useRef(false);
   const performCloudSyncRef = useRef<(showFeedback?: boolean) => Promise<void>>(async () => {});
-  const hasObservedWorkspaceRef = useRef(false);
+  const observedWorkspaceRef = useRef<WorkspaceData | null>(null);
   const rememberQuota = useCallback((uid: string, error: unknown, access: 'read' | 'write') => {
     cloudQuotaGuard.record(uid, error, access);
     const until = cloudQuotaGuard.retryAt(uid);
@@ -216,10 +217,11 @@ export default function App() {
     if (activeTab !== 'purchases') setHomeNewPurchaseSignal(0);
   }, [activeTab]);
 
-  workspaceRef.current = {
+  const workspaceState = useMemo<WorkspaceData>(() => ({
     materials, products, purchases, productions, sales, customers,
     paymentMethods, suppliers, settings, todos, projects, finance, stockMovements,
-  };
+  }), [materials, products, purchases, productions, sales, customers, paymentMethods, suppliers, settings, todos, projects, finance, stockMovements]);
+  workspaceRef.current = workspaceState;
 
   const applyWorkspaceData = useCallback((workspace: WorkspaceData) => {
     isIncomingCloudSyncRef.current = true;
@@ -302,7 +304,7 @@ export default function App() {
       applyWorkspaceData(updated);
       if (user) {
         cloudWorkspaceRef.current = updated; cloudRevisionRef.current = updated.revision || 0;
-        cloudBaseRef.current = createWorkspaceSyncBase(updated); storeCloudBase(updated);
+        cloudBaseRef.current = createWorkspaceSyncBase(updated); storeCloudBase(cloudBaseRef.current);
         hasLocalChangesRef.current = false; storePendingSync(false); setSyncStatus('synced'); setLastSyncedAt(new Date());
       } else { hasLocalChangesRef.current = true; storePendingSync(true); setSyncStatus('offline'); }
       return true;
@@ -390,7 +392,7 @@ export default function App() {
         hasLocalChangesRef.current = false;
         storePendingSync(false);
         cloudBaseRef.current = createWorkspaceSyncBase(uploaded);
-        storeCloudBase(uploaded);
+        storeCloudBase(cloudBaseRef.current);
         applyWorkspaceData(uploaded);
         setSyncStatus('synced');
         if (showFeedback) {
@@ -404,7 +406,7 @@ export default function App() {
         // made during that upload and unrelated records accepted from the cloud.
         const rebased = mergeWorkspaceData(createWorkspaceSyncBase(compactWorkspaceForCloud(localSnapshot)), workspaceRef.current, uploaded);
         cloudBaseRef.current = createWorkspaceSyncBase(uploaded);
-        storeCloudBase(uploaded);
+        storeCloudBase(cloudBaseRef.current);
         applyWorkspaceData(rebased);
         hasLocalChangesRef.current = true;
         storePendingSync(true);
@@ -477,7 +479,7 @@ export default function App() {
               // nuvem apenas como referência para a próxima mesclagem automática.
               if (!cloudBaseRef.current) {
                 cloudBaseRef.current = createWorkspaceSyncBase(cloudData);
-                storeCloudBase(cloudData);
+                storeCloudBase(cloudBaseRef.current);
               }
               setSyncStatus('pending');
               syncTimeoutRef.current = setTimeout(() => {
@@ -485,7 +487,7 @@ export default function App() {
               }, AUTO_SYNC_DELAY_MS);
             } else {
               cloudBaseRef.current = createWorkspaceSyncBase(cloudData);
-              storeCloudBase(cloudData);
+              storeCloudBase(cloudBaseRef.current);
               applyWorkspaceData(cloudData);
               setSyncStatus('synced');
               setLastSyncedAt(new Date());
@@ -506,7 +508,7 @@ export default function App() {
             hasLocalChangesRef.current = changedDuringUpload;
             storePendingSync(changedDuringUpload);
             cloudBaseRef.current = createWorkspaceSyncBase(createdCloud);
-            storeCloudBase(createdCloud);
+            storeCloudBase(cloudBaseRef.current);
             setSyncStatus(changedDuringUpload ? 'pending' : 'synced');
             if (changedDuringUpload) syncTimeoutRef.current = setTimeout(() => {
               void performCloudSyncRef.current(false);
@@ -541,7 +543,7 @@ export default function App() {
                 hasLoadedCloudRef.current = true;
                 if (!cloudBaseRef.current) {
                   cloudBaseRef.current = createWorkspaceSyncBase(updatedData);
-                  storeCloudBase(updatedData);
+                  storeCloudBase(cloudBaseRef.current);
                 }
                 setSyncStatus('pending');
                 if (incomingRevision !== cloudRevisionRef.current) syncAgainRef.current = true;
@@ -558,7 +560,7 @@ export default function App() {
               hasLocalChangesRef.current = false;
               storePendingSync(false);
               cloudBaseRef.current = createWorkspaceSyncBase(updatedData);
-              storeCloudBase(updatedData);
+              storeCloudBase(cloudBaseRef.current);
               applyWorkspaceData(updatedData);
               setSyncStatus('synced');
               setLastSyncedAt(new Date());
@@ -594,10 +596,10 @@ export default function App() {
   // Alterações ficam salvas localmente na hora e entram em uma fila de envio.
   // Agrupa alterações rápidas e envia após quinze segundos sem novas mudanças.
   useEffect(() => {
-    if (!hasObservedWorkspaceRef.current) {
-      hasObservedWorkspaceRef.current = true;
-      return;
-    }
+    const observed = observedWorkspaceRef.current;
+    observedWorkspaceRef.current = workspaceState;
+    // Startup and a replay of the same state are not edits to back up.
+    if (!observed || observed === workspaceState) return;
 
     // Skip re-upload if this state change was just triggered by an incoming cloud update
     if (isIncomingCloudSyncRef.current) {
@@ -620,7 +622,7 @@ export default function App() {
     return () => {
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
     };
-  }, [materials, products, purchases, productions, sales, customers, paymentMethods, suppliers, settings, todos, projects, finance, stockMovements]);
+  }, [workspaceState]);
 
   useEffect(() => { saveWorkspaceSnapshot(workspaceRef.current); }, [materials, products, purchases, productions, sales, customers, paymentMethods, suppliers, settings, todos, projects, finance, stockMovements]);
 
@@ -682,7 +684,7 @@ export default function App() {
       cloudWorkspaceRef.current = cloud;
       cloudRevisionRef.current = cloud.revision || 0;
       cloudBaseRef.current = createWorkspaceSyncBase(cloud);
-      storeCloudBase(cloud);
+      storeCloudBase(cloudBaseRef.current);
       hasLocalChangesRef.current = false;
       storePendingSync(false);
       applyWorkspaceData(cloud);
@@ -722,7 +724,7 @@ export default function App() {
       cloudWorkspaceRef.current = restored;
       cloudRevisionRef.current = restored.revision || 0;
       cloudBaseRef.current = createWorkspaceSyncBase(restored);
-      storeCloudBase(restored);
+      storeCloudBase(cloudBaseRef.current);
       hasLocalChangesRef.current = false;
       storePendingSync(false);
       applyWorkspaceData(restored);

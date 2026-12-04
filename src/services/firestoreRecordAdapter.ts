@@ -1,36 +1,85 @@
-import {doc,getDocFromCache,getDocFromServer,runTransaction,type Firestore,type Transaction} from 'firebase/firestore';
+import {
+  collection, doc, documentId, getDocFromCache, getDocFromServer,
+  getDocsFromCache, getDocsFromServer, query, runTransaction, where,
+  type Firestore, type Transaction,
+} from 'firebase/firestore';
 import {type RecordAdapter,type StoreWrite} from './workspaceRecordStore';
 import { cloudQuotaGuard } from './cloudQuotaGuard';
 /** Immutable record contents may be cached; manifests and the legacy guard never are. */
 export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
   const cache=new Map<string,any>();
   const pending=new Map<string,Promise<any>>();
+  const records=()=>collection(db,'users',uid,'workspaces');
   const ref=(id:string)=>doc(db,'users',uid,'workspaces',id);
+  const immutable=(id:string)=>/^r[45]_/.test(id);
+  type Entry = { data: any } | null;
+  type Request = { resolve: (value: Entry) => void; reject: (error: unknown) => void };
+  const queued=new Map<string,Request>();
+  let scheduled=false;
+  const remember=(id:string,data:any)=>{
+    if(cache.size>=2000)cache.clear();
+    cache.set(id,data);
+  };
+  const byId=(ids:string[])=>query(records(),where(documentId(),'in',ids));
   const fromServer=async(operation:()=>Promise<any>)=>{
     cloudQuotaGuard.assertAllowed(uid,'read');
     try{return await operation();}catch(error){cloudQuotaGuard.record(uid,error,'read');throw error;}
   };
-  const get=async(id:string,transaction?:Transaction)=>{
-    if(/^r[45]_/.test(id) && cache.has(id))return {data:cache.get(id)};
-    if (!transaction && /^r[45]_/.test(id)) {
+  const readBatch=async(entries:[string,Request][])=>{
+    const ids=entries.map(([id])=>id), found=new Map<string,any>();
+    try {
+      // Only immutable, manifest-addressed records enter this queue. One
+      // local query is cheaper than opening a separate cache read for each.
+      try {
+        if(ids.length===1){
+          const snap=await getDocFromCache(ref(ids[0]));
+          if(snap.exists()&&!snap.metadata?.hasPendingWrites)found.set(ids[0],snap.data());
+        }else{
+          const snap=await getDocsFromCache(byId(ids));
+          for(const item of snap.docs)if(!item.metadata?.hasPendingWrites)found.set(item.id,item.data());
+        }
+      } catch { /* cache unavailable; use the authoritative server */ }
+      const missing=ids.filter(id=>!found.has(id));
+      if(missing.length===1){
+        const snap=await fromServer(()=>getDocFromServer(ref(missing[0])));
+        if(snap.exists())found.set(missing[0],snap.data());
+      }else if(missing.length>1){
+        const snap=await fromServer(()=>getDocsFromServer(byId(missing)));
+        for(const item of snap.docs)found.set(item.id,item.data());
+      }
+      for(const [id,request] of entries){
+        if(!found.has(id)){ request.resolve(null); continue; }
+        const data=found.get(id);remember(id,data);request.resolve({data});
+      }
+    }catch(error){
+      for(const [,request] of entries)request.reject(error);
+    }
+  };
+  const flush=()=>{
+    scheduled=false;
+    const batch=[...queued];queued.clear();
+    // Stay below the Firestore disjunction limit even if multiple callers
+    // arrive together (current, recovery, or immutable delta parents).
+    for(let offset=0;offset<batch.length;offset+=20)void readBatch(batch.slice(offset,offset+20));
+  };
+  const get=async(id:string,transaction?:Transaction):Promise<Entry>=>{
+    if(immutable(id) && cache.has(id))return {data:cache.get(id)};
+    if(!transaction && immutable(id)){
       const existing=pending.get(id);
       if(existing)return existing;
-      const read=(async()=>{
-        // Content-addressed records are immutable and checked against the fresh
-        // manifest's SHA-256 by readRecordHead. Never use this path for a head.
-        let snap;
-        try { snap=await getDocFromCache(ref(id)); } catch { /* cache miss */ }
-        if(!snap?.exists())snap=await fromServer(()=>getDocFromServer(ref(id)));
-        if(!snap.exists())return null;
-        const data=snap.data();if(cache.size>2000)cache.clear();cache.set(id,data);
-        return {data};
-      })();
+      const read=new Promise<Entry>((resolve,reject)=>{
+        queued.set(id,{resolve,reject});
+        // Give SHA-256 checks across concurrent records time to reach the next batch.
+        if(!scheduled){scheduled=true;setTimeout(flush,8);}
+      });
       pending.set(id,read);
       try{return await read;}finally{pending.delete(id);}
     }
+    // Heads and the legacy guard always read directly from the server.
+    // Transactions keep their existing revision and ordered read semantics.
     const snap=await fromServer(()=>transaction?transaction.get(ref(id)):getDocFromServer(ref(id)));
     if(!snap.exists())return null;
-    const data=snap.data();if(/^r[45]_/.test(id)){if(cache.size>2000)cache.clear();cache.set(id,data);}
+    const data=snap.data();if(immutable(id))remember(id,data);
     return {data};
   };
   return {get:id=>get(id),transaction:async operation=>{
@@ -44,7 +93,7 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
     committedWrites=writes;
     return result;
     }, { maxAttempts: 1 });
-    for(const write of committedWrites)if(/^r[45]_/.test(write.id))cache.set(write.id,write.data);
+    for(const write of committedWrites)if(immutable(write.id))remember(write.id,write.data);
     return result;
     }catch(error){
       cloudQuotaGuard.record(uid,error,'write');
