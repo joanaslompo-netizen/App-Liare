@@ -498,6 +498,7 @@ export interface ProjectRecipeItem extends RecipeItem {
 
 export interface ProjectProductLine {
   id: string;
+  sourceSaleId?: string;
   /** Catalog recipes follow the current registered product. Custom recipes live only inside this project. */
   source: 'catalog' | 'custom';
   productId?: string;
@@ -531,6 +532,7 @@ export interface ProjectMaterialLine {
 
 export interface ProductionProject {
   id: string;
+  sourceSaleIds?: string[];
   name: string;
   status: ProjectStatus;
   dueDate?: string;

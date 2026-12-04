@@ -12,6 +12,7 @@ import { ConsignmentsView } from './components/ConsignmentsView';
 import { ManagementView, isManagementTab } from './components/ManagementView';
 import { DiscountCodesView } from './components/DiscountCodesView';
 import { consignmentStock } from './utils/consignments';
+import { planOrderLabel } from "./utils/orderProductionPlan";
 import { OrderDetailView, type OrderFocus } from "./components/OrderDetailView";
 import { applyFinanceCommand, emptyFinance, projectOrder, isActiveOrder, orderBalance, type FinanceCommand } from "./utils/financeLedger";
 import { executeFinanceInCloud } from "./services/cloudSync";
@@ -148,6 +149,7 @@ export default function App() {
   const orderReturnScroll = useRef(0);
   const displaySales = useMemo(() => sales.filter(s => !s.consignmentLocationId).map(s => projectOrder(s, finance)), [sales, finance]);
   const [consignmentInitialLocation, setConsignmentInitialLocation] = useState<string | null>(null);
+  const [initialProjectId, setInitialProjectId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProductionProject[]>(initialData.projects || []);
 
   // Cloud Sync & Auth State
@@ -1657,6 +1659,14 @@ export default function App() {
           finance={finance} products={products} customers={customers} settings={settings} paymentMethods={paymentMethods}
           onAction={handleFinanceAction} onSave={handleSaveSale} onBack={closeOrderDetail}
           onProduceCustomItem={handleProduceCustomItem}
+          materials={materials} sales={sales}
+          onSaveProductionProject={project => {
+            handleSaveProject(project);
+            setInitialProjectId(project.id);
+            setWorkflowSaleId(null);
+            setActiveTab('projects');
+            window.scrollTo(0, 0);
+          }}
           focus={workflowFocus} onProduce={product => {
             setWorkflowSaleId(null);
             if (product) { setHomeNewProductionSignal(0); handleOpenProductionFromProduct(product); }
@@ -1757,6 +1767,13 @@ export default function App() {
             projects={projects}
             products={products}
             materials={materials}
+            linkedOrderLabel={saleId => {
+              const sale = sales.find(value=>value.id===saleId);
+              return sale ? planOrderLabel(sale) : undefined;
+            }}
+            onOpenLinkedOrder={openOrderDetail}
+            initialProjectId={initialProjectId}
+            onClearInitialProject={() => setInitialProjectId(null)}
             onSaveProject={handleSaveProject}
             onDeleteProject={handleDeleteProject}
           />

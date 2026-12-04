@@ -29,6 +29,7 @@ import { ProjectMaterialQuoteDetails, ProjectSimulatedMaterialForm } from './Pro
 import { RecipeCard } from './RecipeCard';
 import { RecipeCostSummary } from './RecipeCostSummary';
 import { ProjectAnalysis, ProjectEstimate, type ProjectOverviewRow } from './ProjectOverview';
+import { calculateOrderProductionPlan } from '../utils/orderProductionPlan';
 import { localDateString } from '../utils/localDate';
 import { calculateRecipePricing, getCatalogRecipeFinancials, getRecipeCostSummary } from '../utils/financials';
 import { getEmbeddedRecipeLaborCost } from '../utils/storage';
@@ -36,6 +37,10 @@ import { duplicateProjectRecipe, getProjectRecipeSalePrice, isRecipeSimulation }
 import { expandVirtualRecipeItems, getCategoryMaterialOptions, getVirtualMaterialRequirements, materialRecipeCosts } from '../utils/virtualMaterials';
 
 interface ProjectsViewProps {
+  initialProjectId?: string | null;
+  linkedOrderLabel?: (saleId: string) => string | undefined;
+  onOpenLinkedOrder?: (saleId: string) => void;
+  onClearInitialProject?: () => void;
   projects: ProductionProject[];
   products: Product[];
   materials: Material[];
@@ -363,8 +368,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   materials,
   onSaveProject,
   onDeleteProject,
+  initialProjectId,
+  onClearInitialProject,
+  linkedOrderLabel,
+  onOpenLinkedOrder,
 }) => {
-  const [editingProject, setEditingProject] = useState<ProductionProject | null>(null);
+  const [editingProject, setEditingProject] = useState<ProductionProject | null>(() => projects.find(project=>project.id===initialProjectId) || null);
+  useEffect(() => {
+    if (!initialProjectId) return;
+    const project = projects.find(value=>value.id===initialProjectId);
+    if (project) { setEditingProject(project); onClearInitialProject?.(); }
+  }, [initialProjectId, projects, onClearInitialProject]);
   const ordered = useMemo(
     () => [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [projects],
@@ -388,6 +402,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     return (
       <ProjectEditor
         project={editingProject}
+        linkedOrderLabel={linkedOrderLabel}
+        onOpenLinkedOrder={onOpenLinkedOrder}
         products={products}
         materials={materials}
         onSave={onSaveProject}
@@ -462,7 +478,11 @@ const ProjectEditor = ({
   materials,
   onClose,
   onSave,
+  linkedOrderLabel,
+  onOpenLinkedOrder,
 }: {
+  linkedOrderLabel?: ProjectsViewProps['linkedOrderLabel'];
+  onOpenLinkedOrder?: ProjectsViewProps['onOpenLinkedOrder'];
   project: ProductionProject;
   products: Product[];
   materials: Material[];
@@ -472,7 +492,7 @@ const ProjectEditor = ({
   const [draft, setDraft] = useState<ProductionProject>(project);
   const lastSaved = useRef(project);
   const [saveMessage, setSaveMessage] = useState('');
-  const [section, setSection] = useState<(typeof sections)[number]['id']>('recipes');
+  const [section, setSection] = useState<(typeof sections)[number]['id']>(project.sourceSaleIds ? 'estimate' : 'recipes');
   const [showCatalog, setShowCatalog] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [catalogQty, setCatalogQty] = useState('1');
@@ -510,6 +530,12 @@ const ProjectEditor = ({
   } : undefined;
 
   const requirements = useMemo(() => buildRequirements(draft, products, materials), [draft, products, materials]);
+  const preparation = useMemo(() => draft.sourceSaleIds ? calculateOrderProductionPlan(
+    budgetLines(draft).map(line=>({key:line.id,name:line.name,quantity:line.quantity,pending:0,included:true,
+      productId:line.productId,customItems:line.source==='custom'?line.customRecipeItems:undefined,
+      customYield:line.source==='custom'?line.batchYield:undefined,
+    })), products, materials,
+  ) : null, [draft, products, materials]);
   const additionalCost = getDirectMaterialsCost(draft, materials, products);
   const recipeRows: ProjectOverviewRow[] = draft.lines.map(line => {
     const product = line.source === 'catalog' ? products.find(value => value.id === line.productId) : undefined;
@@ -806,6 +832,10 @@ const ProjectEditor = ({
             <button type="button" onClick={() => save()} className={primaryAction}>Salvar Projeto</button>
           </div>
         </div>
+        {!!draft.sourceSaleIds?.length && onOpenLinkedOrder && <div className="mt-2 flex flex-wrap gap-2" aria-label="Pedidos vinculados">
+          {draft.sourceSaleIds.map(id=>{const label=linkedOrderLabel?.(id); return label ? <button key={id} type="button" className="rounded-lg border border-[#e7dcd2] px-2 py-1 text-xs font-semibold text-[#774936]"
+            onClick={()=>{if(draft===lastSaved.current || confirm('Abrir o pedido sem salvar alterações no projeto?')) onOpenLinkedOrder(id);}}>{label}</button> : null;})}
+        </div>}
         {!lastSaved.current.name && (
           <label className="mt-3 block max-w-md text-xs font-semibold text-stone-700">
             Nome do projeto
@@ -1214,7 +1244,16 @@ const ProjectEditor = ({
           ...previous,
           lines: previous.lines.map(line => line.id === id ? { ...line, excludedFromBudget: !included || undefined } : line),
         }))}>
-          <details className={projectPanel}>
+          {preparation && preparation.selectedCount>0 && <section className={projectPanel} aria-label="Preparo do projeto">
+            <h3 className="text-sm font-semibold">{preparation.issues.length ? 'Totais parciais para pesar' : 'Total para pesar'}</h3>
+            <dl className="mt-2 grid grid-cols-2 gap-3">
+              <div><dt className="text-xs text-stone-600">Cera</dt><dd className="font-semibold">{formatNumber(preparation.waxGrams,4)} g</dd></div>
+              <div><dt className="text-xs text-stone-600">Essência</dt><dd className="font-semibold">{formatNumber(preparation.fragranceGrams,4)} g</dd></div>
+            </dl>
+            {[...preparation.wax,...preparation.fragrance].filter(item=>item.unit!=='g').map(item=><p key={item.key} className="mt-1 text-xs">{item.name}: {formatNumber(item.quantity,4)} {item.unit}</p>)}
+            {preparation.issues.map(issue=><p key={issue} className="mt-1 text-xs text-amber-800">{issue}</p>)}
+          </section>}
+          <details className={projectPanel} open={draft.sourceSaleIds ? true : undefined}>
             <summary className="cursor-pointer text-sm font-semibold">Insumos do orçamento</summary>
             {requirements.length === 0 ? <p className="mt-3 text-sm text-stone-600">As quantidades aparecem ao incluir receitas no orçamento.</p> : (
               <ul className="mt-3 divide-y divide-[#eee5dd]" aria-label="Insumos do orçamento">
