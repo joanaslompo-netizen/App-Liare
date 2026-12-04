@@ -19,7 +19,17 @@ cloud.sales=[sale('a'),sale('b')];cloud.finance.entries=[ledger.makeEntry('recei
 const snapshot=(ref:string)=>({exists:()=>docs.has(ref),data:()=>structuredClone(docs.get(ref)),metadata:{hasPendingWrites:false}});
 let serverReadCount=0;
 const listeners=new Map<(data:any)=>void,string>();
-const firestore:any={doc:(_:unknown,...path:string[])=>path.join('/'),getDocFromCache:async()=>{throw Error('Cache miss');},getDocFromServer:async(ref:string)=>{serverReadCount++;return snapshot(ref);},onSnapshot:(ref:any,callback:any)=>{listeners.set(callback,ref);return ()=>listeners.delete(callback);},runTransaction:async(_:unknown,callback:any)=>{
+const firestore:any={
+  collection:(_:unknown,...path:string[])=>path.join('/'),
+  documentId:()=> '__name__',
+  where:(_field:unknown,_operation:string,ids:string[])=>ids,
+  query:(path:string,ids:string[])=>ids.map(id=>`${path}/${id}`),
+  getDocsFromCache:async()=>({docs:[]}),
+  getDocsFromServer:async(refs:string[])=>{
+    serverReadCount++;
+    return {docs:refs.filter(ref=>docs.has(ref)).map(ref=>({...snapshot(ref),id:ref.split('/').at(-1)}))};
+  },
+  doc:(_:unknown,...path:string[])=>path.join('/'),getDocFromCache:async()=>{throw Error('Cache miss');},getDocFromServer:async(ref:string)=>{serverReadCount++;return snapshot(ref);},onSnapshot:(ref:any,callback:any)=>{listeners.set(callback,ref);return ()=>listeners.delete(callback);},runTransaction:async(_:unknown,callback:any)=>{
  for(let attempt=0;attempt<5;attempt++){
   // Firestore reads one consistent snapshot throughout each transaction attempt.
   const transactionDocs=structuredClone(docs),transactionVersions=new Map(versions);

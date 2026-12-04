@@ -2,15 +2,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { createRecordStore, HEAD_ID, LEGACY_ID, planRecordWrite } from './workspaceRecordStore';
 
 const disk = new Map<string, any>();
 const server = new Map<string, any>();
 const reads: string[] = [];
+const serverBatches: string[][] = [];
+const diskBatches: string[][] = [];
 let transactionCalls = 0;
 let transactionFailure: { code: string; message: string } | null = null;
 const snapshot = (data: any) => ({ exists: () => data !== undefined, data: () => data });
 const firestore = {
   doc: (_db: unknown, ...path: string[]) => path.at(-1)!,
+  collection: (_db: unknown, ...path: string[]) => path,
+  documentId: () => '__name__',
+  where: (field: string, operation: string, ids: string[]) => {
+    assert.equal(field,'__name__');assert.equal(operation,'in');
+    assert(ids.length>1 && ids.length<=20);return ids;
+  },
+  query: (path: string[], ids: string[]) => {
+    assert.deepEqual(path,['users','test','workspaces']);return ids;
+  },
+  getDocsFromCache: async (ids: string[]) => {
+    diskBatches.push(ids);
+    return {docs: ids.filter(id=>disk.has(id)).map(id=>({id,data:()=>disk.get(id)}))};
+  },
+  getDocsFromServer: async (ids: string[]) => {
+    serverBatches.push(ids);
+    return {docs: ids.filter(id=>server.has(id)).map(id=>{disk.set(id,server.get(id));return {id,data:()=>server.get(id)};})};
+  },
   getDocFromCache: async (id: string) => {
     if (!disk.has(id)) throw Error('Cache miss');
     return snapshot(disk.get(id));
@@ -57,9 +77,37 @@ const absent = 'r4_' + 'b'.repeat(32) + '_2';
 assert.equal(await adapter.get(absent), null);
 server.set(absent, { value: { id: 'new' } });
 assert.equal((await adapter.get(absent)).data.value.id, 'new', 'Falha/ausência não envenena o cache.');
+// Cold and warm mobile reloads of a real manifest, with 48 independent records.
+// Verify data/digests via the real store rather than comparing just mock counts.
+disk.clear();server.clear();reads.length=0;
+const seed={materials:Array.from({length:48},(_,i)=>({id:`material_${i}`,quantity:i,name:`Insumo ${i}`}))};
+const plan=await planRecordWrite('test',seed,null,null,null,'Teste');
+for(const row of plan.writes)server.set(row.id,row.data);
+assert(server.has(HEAD_ID));
+const cold=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
+assert.deepEqual(cold?.data.materials,seed.materials);
+assert.deepEqual(reads,[HEAD_ID,LEGACY_ID]);
+assert.equal(serverBatches.length,6,'48 documentos imutáveis usam seis consultas agrupadas.');
+assert.equal(serverBatches.flat().length,48,'O agrupamento não deixa nenhum documento de fora.');
+assert.equal(diskBatches.length,6);
+reads.length=0;serverBatches.length=0;diskBatches.length=0;
+const warm=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
+assert.deepEqual(warm?.data,cold?.data);
+assert.deepEqual(reads,[HEAD_ID,LEGACY_ID]);
+assert.equal(serverBatches.length,0,'O cache local reaproveita os registros em uma nova abertura.');
+assert.equal(diskBatches.length,6,'A leitura local também é agrupada.');
+const ids = cold!.head!.records.map(ref=>ref.documentId);
+disk.delete(ids[1]);disk.delete(ids[2]);serverBatches.length=0;
+const partial=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
+assert.deepEqual(partial?.data,cold?.data);
+assert.deepEqual(new Set(serverBatches.flat()),new Set([ids[1],ids[2]]),'Só os documentos que faltam vão à rede.');
+const cached= disk.get(ids[0]);
+disk.set(ids[0],{...cached,value:{...cached.value,quantity:-999}});
+await assert.rejects(createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read(),/ausente ou inválido/);
+disk.set(ids[0],cached);
 transactionFailure = { code: 'resource-exhausted', message: 'Free daily write units per project' };
 const beforeQuota = transactionCalls;
 await assert.rejects(adapter.transaction(async () => null));
 await assert.rejects(adapter.transaction(async () => null));
 assert.equal(transactionCalls - beforeQuota, 1, 'A cota provoca uma chamada; a nova tentativa é bloqueada antes de chegar ao SDK');
-console.log('PASS cache: nova visita sem baixar registro conhecido, consulta simultânea única, índices e transações atualizados no servidor, cache ausente recuperável.');
+console.log('PASS sincronização: 48 registros em 6 consultas na primeira leitura, zero consultas de registros com cache e proteção por checksum preservada. PASS cache: nova visita sem baixar registro conhecido, consulta simultânea única, índices e transações atualizados no servidor, cache ausente recuperável.');
