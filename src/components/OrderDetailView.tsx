@@ -2,7 +2,7 @@ import { visibleOriginalPrice } from '../utils/orderLinePromotion';
 import { receiptFeeText } from './CardReceiptFees';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileText, Pencil, MoreHorizontal, Package, CheckCircle2 } from 'lucide-react';
-import type { AtelierSettings, Customer, FinanceData, Product, Sale, SaleItem } from '../types';
+import type { AtelierSettings, Customer, FinanceData, Material, Product, ProductionProject, Sale, SaleItem } from '../types';
 import { creditBalance, migrateFinanceOrder, money, orderBalance, orderPaid, orderTotal, projectOrder } from '../utils/financeLedger';
 import { getSaleFinancials } from '../utils/financials';
 import { formatCurrency, formatDate } from '../utils/formatters';
@@ -10,6 +10,8 @@ import { formatOrderNumber } from '../utils/orderNumbers';
 import { localDateString } from '../utils/localDate';
 import { InvoiceModal } from './InvoiceModal';
 import { OrderEditor } from './OrderEditor';
+import { OrderProductionPlanner } from './OrderProductionPlanner';
+import { eligiblePlanOrder } from '../utils/orderProductionPlan';
 import { getInvoiceDiscountBreakdown, getInvoiceDiscountLabel } from '../utils/invoice';
 import { ENTRY_LABEL, OrderWorkflowModal, type FinanceAction, type OrderActionMode } from './FinanceView';
 
@@ -19,14 +21,16 @@ const secondary = 'inline-flex items-center justify-center gap-2 rounded-xl bord
 const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#a86149] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#92533c] disabled:opacity-50';
 const actionNames: Record<OrderActionMode, string> = { payment: 'Receber pagamento', delivery: 'Registrar entrega', return: 'Registrar devolução de peças', refund: 'Devolver valor', cancel: 'Cancelar pedido', history: 'Histórico' };
 
-export function OrderDetailView({ sale, finance, products, customers, settings, paymentMethods, onAction, onSave, onBack, focus = 'overview', onProduce, onProduceCustomItem }: {
+export function OrderDetailView({ sale, finance, products, customers, settings, paymentMethods, onAction, onSave, onBack, focus = 'overview', onProduce, onProduceCustomItem, materials, sales, onSaveProductionProject }: {
   key?: string; sale: Sale; finance: FinanceData; products: Product[]; customers: Customer[]; settings: AtelierSettings; paymentMethods: string[];
   onAction: FinanceAction; onSave: (sale: Sale) => Promise<boolean>; onBack: () => void;
+  materials: Material[]; sales: Sale[]; onSaveProductionProject: (project: ProductionProject) => void;
   focus?: OrderFocus; onProduce: (product?: Product) => void;
   onProduceCustomItem?: (saleId: string, item: SaleItem, customer?: { id?: string; name?: string }) => { productId: string; productionId: string; producedQuantity: number; unitCost: number } | null;
 }) {
   const [action, setAction] = useState<OrderActionMode | null>(null);
   const [editStep, setEditStep] = useState<number | null>(null);
+  const [planning, setPlanning] = useState(false);
   const [invoice, setInvoice] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -93,7 +97,7 @@ export function OrderDetailView({ sale, finance, products, customers, settings, 
     <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-lg py-1 text-sm font-semibold text-[#a86149]"><ArrowLeft className="h-4 w-4" />Voltar</button>
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><h2 className="text-3xl font-semibold tracking-tight">Pedido #{formatOrderNumber(sale.orderNumber)}</h2><p className="mt-1 text-sm text-[#75665c]">{sale.customerName || 'Cliente avulso'} · {sale.orderType === 'encomenda' ? 'Encomenda' : 'Pronta-entrega'} · {formatDate(sale.date)}</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" disabled={cancelled} onClick={() => openEditor(0)} className={secondary}><Pencil className="h-4 w-4" />Editar pedido</button><button type="button" onClick={() => setInvoice(true)} className={secondary}><FileText className="h-4 w-4" />Ver fatura</button></div>
+      <div className="flex flex-wrap gap-2">{eligiblePlanOrder(sale) && <button type="button" onClick={() => setPlanning(true)} className={primary}><Package className="h-4 w-4" />Planejar produção</button>}<button type="button" disabled={cancelled} onClick={() => openEditor(0)} className={secondary}><Pencil className="h-4 w-4" />Editar pedido</button><button type="button" onClick={() => setInvoice(true)} className={secondary}><FileText className="h-4 w-4" />Ver fatura</button></div>
     </header>
     <div className="flex flex-wrap gap-2 text-xs font-medium text-[#75665c]">
       {cancelled ? <span className="rounded-lg bg-[#fbeae4] px-3 py-2 text-[#a44132]">Pedido cancelado</span> : <>
@@ -169,6 +173,7 @@ export function OrderDetailView({ sale, finance, products, customers, settings, 
         {!cancelled && <details className={panel}><summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold"><MoreHorizontal className="h-4 w-4" />Outras ações</summary><div className="mt-4 grid gap-2">{!draft && <><button type="button" className={secondary} onClick={() => choose('return')}>Devolução de peças</button><button type="button" className={secondary} onClick={() => choose('refund')}>Devolver valor / crédito</button></>}<button type="button" className="rounded-xl px-3 py-2 text-left text-sm text-[#a44132]" onClick={() => choose('cancel')}>Cancelar pedido</button></div></details>}
       </aside>
     </div>
+    {planning && <OrderProductionPlanner sale={sale} sales={sales} products={products} materials={materials} onClose={() => setPlanning(false)} onSave={onSaveProductionProject} />}
     {invoice && <InvoiceModal sale={projected} settings={settings} customers={customers} products={products} onClose={() => setInvoice(false)} />}
   </div>;
 }

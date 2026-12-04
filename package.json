@@ -32,7 +32,8 @@
     "test:auto-manufacturing": "node --import tsx src/utils/automaticManufacturing.test.ts && node --import tsx scripts/test-automatic-manufacturing-app.tsx && node --import tsx scripts/test-custom-delivery-app.tsx && node --import tsx scripts/test-custom-production-app.tsx",
     "test:kits": "node --import tsx src/utils/configurableKits.test.ts && node --import tsx scripts/test-configurable-kit-app.tsx",
     "test:promotions": "node --import tsx src/utils/orderLinePromotion.test.ts && node --import tsx scripts/test-order-line-promotion.tsx",
-    "test:purchase-drafts": "node --import tsx scripts/test-purchase-draft-app.tsx"
+    "test:purchase-drafts": "node --import tsx scripts/test-purchase-draft-app.tsx",
+    "test:order-production-plan": "node --import tsx src/utils/orderProductionPlan.test.ts && node --import tsx scripts/test-order-production-plan.tsx"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
