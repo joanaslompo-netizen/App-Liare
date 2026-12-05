@@ -670,7 +670,7 @@ export interface StockMovement {
   /** Absent means the atelier. Local movements never change atelier stock twice. */
   consignment?: {
     locationId: string;
-    kind: 'send' | 'opening' | 'sale' | 'return' | 'loss' | 'check' | 'undo';
+    kind: 'send' | 'opening' | 'sale' | 'return' | 'loss' | 'adjustment' | 'reclassify' | 'check' | 'undo';
     lotId?: string;
     productName?: string;
     unitPriceCents?: number;
@@ -679,7 +679,7 @@ export interface StockMovement {
     fingerprint: string;
     periodStart?: string;
     commissionPercent?: number;
-    checkRows?: ConsignmentCountRow[];
+    checkRows?: (Omit<ConsignmentCountRow, 'sold'> & { sold?: number; remaining: number })[];
     originalOperationId?: string;
   };
   /** Local ID for a partner's stock; absent for the atelier. */
@@ -705,7 +705,7 @@ export interface ConsignmentLocation {
 }
 export interface ConsignmentCountRow {
   productId: string;
-  remaining: number;
+  sold: number;
   returned: number;
   lost: number;
 }

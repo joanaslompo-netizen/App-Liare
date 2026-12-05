@@ -233,7 +233,7 @@ cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSy
 assert.equal(consignmentStock(cloud.stockMovements,point.id)[0].quantity,5);
 assert.equal(cloud.finance.entries.length,consignedFinanceBefore);
 const consignedLocal=structuredClone(cloud),consignedBase=service.createWorkspaceSyncBase(consignedLocal);
-const consignedCheck={type:'consignment_check',id:'cloud-check',locationId:point.id,date:'2026-11-03',periodStart:'2026-11-03',expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),expectedCommission:20,rows:[{productId:'cloud-consigned-product',remaining:3,returned:0,lost:0}],note:''};
+const consignedCheck={type:'consignment_check',id:'cloud-check',locationId:point.id,date:'2026-11-03',periodStart:'2026-11-03',expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),expectedCommission:20,rows:[{productId:'cloud-consigned-product',sold:2,returned:0,lost:0}],note:''};
 const consignedRace=await Promise.allSettled(['one','two'].map(id=>service.executeFinanceInCloud('test',consignedLocal,consignedBase,{...consignedCheck,id:`cloud-check-${id}`})));
 assert.equal(consignedRace.filter(result=>result.status==='fulfilled').length,1,'Two devices cannot sell the same local pieces twice.');
 cloud=await service.fetchWorkspaceFromCloud('test');
@@ -276,6 +276,28 @@ cloud=await service.fetchWorkspaceFromCloud('test');
 assert.deepEqual(consignmentStock(cloud.stockMovements,point.id),[]);assert.equal(cloud.products.find((product:any)=>product.id==='cloud-consigned-product').currentStock,consignedAtelierStock-2);
 assert.equal(cloud.stockMovements.filter((move:any)=>move.consignment?.operationId==='withdraw-last').length,2);assert.equal(JSON.stringify({finance:cloud.finance,sales:cloud.sales}),financialBeforeWithdrawal);
 console.log('PASS retirada na nuvem simulada: transferência atômica, histórico persistido, financeiro preservado, estoque desatualizado recusado e concorrência/repetição sem duplicar devoluções.');
+const adjustment={type:'consignment_adjust',id:'cloud-adjust',locationId:point.id,date:'2026-11-03',
+  expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),productId:'cloud-consigned-product',counted:3,note:'Contagem corrigida'};
+cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSyncBase(cloud),adjustment);
+assert.equal(consignmentStock(cloud.stockMovements,point.id)[0].quantity,3);
+assert.equal(JSON.stringify({finance:cloud.finance,sales:cloud.sales}),financialBeforeWithdrawal);
+const badCheck={...consignedCheck,id:'cloud-incorrect-check',expectedCommission:30,expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),
+  rows:[{productId:'cloud-consigned-product',sold:3,returned:0,lost:0}]};
+cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSyncBase(cloud),badCheck);
+const incorrect=cloud.sales.find((sale:any)=>sale.id==='consignment:cloud-incorrect-check');
+const correction={type:'consignment_reclassify',id:'cloud-correction',locationId:point.id,date:'2026-11-03',
+  expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),saleId:incorrect.id,expectedSale:consignmentFingerprint(incorrect),
+  productId:'cloud-consigned-product',destination:'loss',note:'Lote avariado'};
+cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSyncBase(cloud),correction);
+assert.equal(cloud.sales.find((sale:any)=>sale.id===incorrect.id).commercialStatus,'cancelled');
+assert.equal(cloud.sales.find((sale:any)=>sale.id===consignedOrder.id).totalRevenue,consignedOrder.totalRevenue);
+assert.equal(cloud.stockMovements.filter((move:any)=>move.consignment?.operationId==='cloud-correction').length,2);
+assert.deepEqual(consignmentStock(cloud.stockMovements,point.id),[]);
+const correctedWrites=JSON.stringify([...versions]);
+await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSyncBase(cloud),correction);
+assert.equal(JSON.stringify([...versions]),correctedWrites);
+console.log('PASS ajuste e correção de venda na nuvem simulada: saldo neutro na correção, histórico preservado e reenvio único.');
+
 const before=serverReadCount;
 const concurrent=await Promise.all([service.fetchWorkspaceFromCloud('test'),service.fetchWorkspaceFromCloud('test')]);
 assert.equal(serverReadCount-before,2,'Buscas simultâneas compartilham a leitura do índice e da proteção antiga.');
