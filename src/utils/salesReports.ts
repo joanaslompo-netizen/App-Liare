@@ -2,6 +2,15 @@ import type { FinanceData, Product, Sale } from '../types';
 import { activeEntries, allocateCents, cents, isActiveOrder, money, orderItems } from './financeLedger';
 import { getSaleItemFinancialSplit } from './financials';
 
+/** The home card and its order list must always reconcile to the cent.
+ * Uses the order date and the recorded total, not delivery or receipt dates.
+ */
+export function recordedSalesReport(sales: Sale[], month: string) {
+  const records = sales.filter(sale => isActiveOrder(sale) && (month === 'all' || sale.date.slice(0, 7) === month))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  return { records, totalCents: records.reduce((total, sale) => total + cents(sale.totalRevenue), 0) };
+}
+
 export interface ReportLine { productId: string; name: string; family: string; fragrance: string; quantity: number; revenueCents: number; businessCostCents: number; laborCents: number; feeCents: number; commissionCents: number; concessionCents: number; incomplete: boolean; legacy: boolean; }
 export function salesReportLines(sales: Sale[], products: Product[], finance: FinanceData, month: string, basis: 'orders'|'delivered'): ReportLine[] {
   const result: ReportLine[] = [];

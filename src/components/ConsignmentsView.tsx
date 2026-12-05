@@ -16,9 +16,10 @@ const secondary = 'rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-
 const currency = (value: number) => formatCurrency(money(value));
 const Field = ({ label, children }: { key?: string; label: string; children: React.ReactNode }) => <label className="block min-w-0 space-y-1 text-sm font-medium"><span>{label}</span>{children}</label>;
 const Metric = ({ label, value }: { label: string; value: React.ReactNode }) => <div className="min-w-0 rounded-xl bg-[#faf7f2] p-3"><p className="text-xs text-stone-500">{label}</p><p className="mt-1 break-words text-lg font-semibold">{value}</p></div>;
-type Props = { key?: string; products: Product[]; sales: Sale[]; finance: FinanceData; stockMovements: StockMovement[]; onAction: FinanceAction; initialLocationId?: string | null };
+type Props = { key?: string; products: Product[]; sales: Sale[]; finance: FinanceData; stockMovements: StockMovement[]; onAction: FinanceAction; initialLocationId?: string | null; selectedReportSaleId?: string; onBackToReport?: () => void };
 
-export function ConsignmentsView({ products, sales, finance, stockMovements, onAction, initialLocationId }: Props) {
+export function ConsignmentsView({ products, sales, finance, stockMovements, onAction, initialLocationId, selectedReportSaleId, onBackToReport }: Props) {
+  const [showReportLocation, setShowReportLocation] = useState(false);
   const [selected, setSelected] = useState(initialLocationId || '');
   const [form, setForm] = useState<'location' | 'send' | 'withdraw' | 'check' | 'payment' | null>(null);
   const [notice, setNotice] = useState('');
@@ -26,6 +27,7 @@ export function ConsignmentsView({ products, sales, finance, stockMovements, onA
   const locations = finance.consignmentLocations || [];
   const location = locations.find(location => location.id === selected);
   const orders = sales.filter(sale => sale.consignmentLocationId === selected && isActiveOrder(sale)).sort((a,b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  const reportSale = orders.find(sale => sale.id === selectedReportSaleId);
   const due = orders.reduce((sum, sale) => sum + orderBalance(sale, finance), 0);
   const rows = location ? consignmentStock(stockMovements, location.id) : [];
   const checks = location ? consignmentChecks(stockMovements, location.id) : [];
@@ -34,7 +36,18 @@ export function ConsignmentsView({ products, sales, finance, stockMovements, onA
   const latestCheckPaid = !!latestCheck && activeEntries(finance).some(entry => entry.saleId === `consignment:${latestCheck.consignment!.operationId}`);
   const action: FinanceAction = async command => { setNotice(''); const ok = await onAction(command); if (ok) { setForm(null); setNotice(command.type === 'consignment_withdraw' ? 'Retirada registrada. As peças voltaram para o estoque do ateliê.' : 'Registrado. Estoques e saldos foram atualizados.'); } return ok; };
   const open = (next: typeof form) => { setNotice(''); setForm(next); };
+  if (selectedReportSaleId && !showReportLocation) return <section className="mx-auto max-w-4xl space-y-4">
+    <button type="button" className="flex min-h-10 items-center gap-1 text-sm font-semibold text-[#92553f]" onClick={onBackToReport}>
+      <ArrowLeft className="h-4 w-4" />Voltar ao relatório
+    </button>
+    <div><p className="text-sm text-stone-600">Venda em consignação</p>
+      <h2 className="text-2xl font-bold">{location?.name || reportSale?.customerName || 'Local consignado'}</h2></div>
+    {reportSale ? <div className={panel}><ConsignmentSaleCard sale={reportSale} finance={finance} showDetails /></div> :
+      <p className="text-sm text-stone-600">Não foi possível localizar esse lançamento.</p>}
+    {location && <button type="button" className={secondary} onClick={() => setShowReportLocation(true)}>Abrir gestão deste local</button>}
+  </section>;
   return <div className="liare-consignments space-y-5">
+    {showReportLocation && <button type="button" className="min-h-10 text-sm font-semibold text-[#92553f]" onClick={() => setShowReportLocation(false)}>Voltar ao lançamento</button>}
     <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-2xl font-bold"><Store className="h-6 w-6" />Consignações</h2><p className="mt-1 text-sm text-stone-500">Velas em cada local, conferências e repasses.</p></div>{!location && <button className={primary} onClick={() => open('location')}><Plus className="mr-1 inline h-4 w-4" />Novo local</button>}</header>
     {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
     {form === 'location' ? <LocationForm key={location?.id || 'new'} location={location} onAction={action} onSaved={id => setSelected(id)} onCancel={() => setForm(null)} /> : location ? <>
@@ -50,10 +63,8 @@ export function ConsignmentsView({ products, sales, finance, stockMovements, onA
       {form === 'payment' && <PaymentForm key={location.id} location={location} due={due} finance={finance} onAction={action} onCancel={() => setForm(null)} />}
       {!form && <section className={panel}><h3 className="mb-3 font-semibold">Estoque neste local</h3><div className="divide-y">{rows.map(row => <div key={row.productId} className="flex items-center justify-between gap-3 py-3 text-sm"><span>{row.name}</span><strong className="shrink-0">{row.quantity} un.</strong></div>)}</div>{!rows.length && <p className="text-sm text-stone-500">Registre o primeiro envio ou o saldo que já está neste local.</p>}</section>}
       <section className={panel}><div className="mb-3 flex flex-wrap justify-between gap-3"><h3 className="font-semibold">Acertos do local</h3><span className="text-sm text-stone-500">A comissão fica separada das vendas.</span></div>
-        <div className="space-y-3">{orders.map(sale => <article key={sale.id} className="rounded-xl border border-[#e5dad1] p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{formatDate(sale.consignmentPeriodStart || sale.date)} a {formatDate(sale.date)}</strong><span className={orderBalance(sale, finance) ? 'text-amber-800' : 'text-emerald-800'}>{orderBalance(sale, finance) ? 'Repasse pendente' : 'Repasse recebido'}</span></div>
-          <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><div><dt className="text-xs text-stone-500">Vendas · {sale.quantity} un.</dt><dd>{formatCurrency(sale.totalRevenue)}</dd></div><div><dt className="text-xs text-stone-500">Comissão · {formatNumber(sale.consignmentCommissionPercent || 0, 4)}%</dt><dd>−{currency(sale.consignmentCommissionCents || 0)}</dd></div><div><dt className="text-xs text-stone-500">Repassado</dt><dd>{currency(orderPaid(sale, finance))}</dd></div><div><dt className="text-xs text-stone-500">Falta receber</dt><dd className="font-semibold">{currency(orderBalance(sale, finance))}</dd></div></dl>
-          <details className="mt-3"><summary className="cursor-pointer text-[#92553f]">Ver produtos e recebimentos</summary><ul className="mt-2 space-y-1">{sale.items?.map(item => <li key={item.id}>{item.quantity} × {item.productName} · {formatCurrency(item.unitPrice)}</li>)}</ul>{activeEntries(finance).filter(entry => entry.saleId === sale.id && entry.kind === 'receipt').map(entry => <p className="mt-2" key={entry.id}>{formatDate(entry.date)} · {entry.method} · {currency(entry.amountCents)}</p>)}{sale.notes && <p className="mt-2 whitespace-pre-wrap">{sale.notes}</p>}</details>
-        </article>)}</div>{!orders.length && <p className="text-sm text-stone-500">Ainda não há vendas confirmadas neste local.</p>}
+        <div className="space-y-3">{orders.map(sale => <ConsignmentSaleCard key={sale.id} sale={sale} finance={finance} />)}</div>
+        {!orders.length && <p className="text-sm text-stone-500">Ainda não há vendas confirmadas neste local.</p>}
       </section>
       <section className={panel}><h3 className="mb-3 font-semibold">Histórico de movimentações</h3><div className="space-y-2">{[...stockMovements].reverse().filter(move => move.locationId === selected && move.consignment && move.consignment.kind !== 'sale').map(move => <p key={move.id} className="border-b border-stone-100 pb-2 text-sm"><span className="text-stone-500">{formatDate(move.date)}</span> · {move.reason}{move.quantity !== 0 && ` · ${Math.abs(move.quantity)} × ${move.consignment!.productName}`}{move.note && ` · ${move.note}`}</p>)}</div>
         {latestCheck && !form && <button className="mt-4 text-sm text-[#92553f] underline disabled:opacity-50" disabled={busy || latestCheckPaid} title={latestCheckPaid ? 'Estorne os recebimentos vinculados no Financeiro antes de corrigir.' : undefined} onClick={async () => { if (!confirm('Desfazer a última conferência e restaurar suas quantidades? O histórico será preservado. Recebimentos vinculados precisam ser estornados antes.')) return; setBusy(true); try { await action({ type: 'consignment_undo', id: newId(), locationId: location.id, originalId: latestCheck.consignment!.operationId, date: localDateString(), expectedStock: consignmentStockFingerprint(stockMovements, location.id) }); } finally { setBusy(false); } }}>Desfazer última conferência</button>}{latestCheckPaid && <p className="mt-2 text-xs text-stone-500">Para corrigir esta conferência, estorne os recebimentos vinculados no Financeiro.</p>}
@@ -66,6 +77,13 @@ export function ConsignmentsView({ products, sales, finance, stockMovements, onA
       })}</div>{!locations.length && <div className={`${panel} py-10 text-center`}><Store className="mx-auto mb-3 h-10 w-10 text-[#b96f55]" /><h3 className="text-lg font-semibold">Suas velas em outros locais</h3><p className="mx-auto mt-2 max-w-md text-sm text-stone-500">Cadastre cada parceiro, envie as velas e confira as vendas do período para calcular comissão e repasse.</p><button className={`${primary} mt-5`} onClick={() => open('location')}>Cadastrar primeiro local</button></div>}
     </>}
   </div>;
+}
+
+function ConsignmentSaleCard({ sale, finance, showDetails }: {key?: string; sale: Sale; finance: FinanceData; showDetails?: boolean}) {
+  return <article className="rounded-xl border border-[#e5dad1] p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{formatDate(sale.consignmentPeriodStart || sale.date)} a {formatDate(sale.date)}</strong><span className={orderBalance(sale, finance) ? 'text-amber-800' : 'text-emerald-800'}>{orderBalance(sale, finance) ? 'Repasse pendente' : 'Repasse recebido'}</span></div>
+          <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><div><dt className="text-xs text-stone-500">Vendas · {sale.quantity} un.</dt><dd>{formatCurrency(sale.totalRevenue)}</dd></div><div><dt className="text-xs text-stone-500">Comissão · {formatNumber(sale.consignmentCommissionPercent || 0, 4)}%</dt><dd>−{currency(sale.consignmentCommissionCents || 0)}</dd></div><div><dt className="text-xs text-stone-500">Repassado</dt><dd>{currency(orderPaid(sale, finance))}</dd></div><div><dt className="text-xs text-stone-500">Falta receber</dt><dd className="font-semibold">{currency(orderBalance(sale, finance))}</dd></div></dl>
+          <details className="mt-3" open={showDetails ? true : undefined}><summary className="cursor-pointer text-[#92553f]">Ver produtos e recebimentos</summary><ul className="mt-2 space-y-1">{sale.items?.map(item => <li key={item.id}>{item.quantity} × {item.productName} · {formatCurrency(item.unitPrice)}</li>)}</ul>{activeEntries(finance).filter(entry => entry.saleId === sale.id && entry.kind === 'receipt').map(entry => <p className="mt-2" key={entry.id}>{formatDate(entry.date)} · {entry.method} · {currency(entry.amountCents)}</p>)}{sale.notes && <p className="mt-2 whitespace-pre-wrap">{sale.notes}</p>}</details>
+        </article>;
 }
 
 function LocationForm({ location, onAction, onSaved, onCancel }: { key?: string; location?: ConsignmentLocation; onAction: FinanceAction; onSaved: (id: string) => void; onCancel: () => void }) {

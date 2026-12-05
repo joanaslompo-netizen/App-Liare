@@ -197,11 +197,15 @@ export default function App() {
 
   // Active navigation tab - default to 'home' (initial dashboard screen)
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [reportFromHome, setReportFromHome] = useState(false);
   const [filterLowStockInitial, setFilterLowStockInitial] = useState(false);
   const [homeSaleId, setHomeSaleId] = useState<string | null>(null);
   const [salesInitialFilter, setSalesInitialFilter] = useState<'all' | 'pending_delivery' | 'pending_payment'>('all');
 
-  useEffect(() => { setWorkflowSaleId(null); }, [activeTab]);
+  useEffect(() => {
+    setWorkflowSaleId(null);
+    if (activeTab !== 'reports') setReportFromHome(false);
+  }, [activeTab]);
 
   // Modals state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -1450,9 +1454,9 @@ export default function App() {
     return success;
   }, [handleFinanceAction]);
 
-  const openOrderDetail = useCallback((id: string, focus: OrderFocus = 'overview') => {
+  const openOrderDetail = useCallback((id: string, focus: OrderFocus = 'overview', keepReportOpen = false) => {
     const consignment = workspaceRef.current.sales.find(sale => sale.id === id)?.consignmentLocationId;
-    if (consignment) { setWorkflowSaleId(null); setConsignmentInitialLocation(consignment); setActiveTab('consignments'); setIsQuickMoreOpen(false); window.scrollTo(0,0); return; }
+    if (consignment && !keepReportOpen) { setWorkflowSaleId(null); setConsignmentInitialLocation(consignment); setActiveTab('consignments'); setIsQuickMoreOpen(false); window.scrollTo(0,0); return; }
     orderReturnScroll.current = window.scrollY;
     setWorkflowFocus(focus);
     setWorkflowSaleId(id);
@@ -1662,7 +1666,12 @@ export default function App() {
 
       {/* Main Workspace Canvas */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28">
-        {workflowSaleId && sales.find(sale => sale.id === workflowSaleId) && <OrderDetailView
+        {workflowSaleId && sales.find(sale => sale.id === workflowSaleId)?.consignmentLocationId && <ConsignmentsView
+          key={workflowSaleId} products={products} sales={sales} finance={finance} stockMovements={stockMovements} onAction={handleFinanceAction}
+          initialLocationId={sales.find(sale => sale.id === workflowSaleId)!.consignmentLocationId}
+          selectedReportSaleId={workflowSaleId} onBackToReport={closeOrderDetail}
+        />}
+        {workflowSaleId && sales.some(sale => sale.id === workflowSaleId && !sale.consignmentLocationId) && <OrderDetailView
           key={workflowSaleId} sale={sales.find(sale => sale.id === workflowSaleId)!}
           finance={finance} products={products} customers={customers} settings={settings} paymentMethods={paymentMethods}
           onAction={handleFinanceAction} onSave={handleSaveSale} onBack={closeOrderDetail}
@@ -1697,6 +1706,7 @@ export default function App() {
             todos={todos}
             onUpdateTodos={setTodos}
             onNavigate={(tab, filter) => {
+              if (tab === 'reports') { setReportFromHome(true); window.scrollTo(0, 0); }
               if (tab === 'consignments') setConsignmentInitialLocation(null);
               setActiveTab(tab);
               setFilterLowStockInitial(tab === 'materials' && filter === 'low_stock');
@@ -1871,24 +1881,28 @@ export default function App() {
           />
         )}
 
-        {isManagementTab(activeTab) && <ManagementView section={activeTab === 'management' ? null : activeTab} onSelect={section => {
-          if (section === 'consignments') setConsignmentInitialLocation(null);
-          setActiveTab(section || 'management');
-        }}>
-        {activeTab === 'finance' && <FinanceView onSaveCustomer={handleSaveCustomer} sales={sales} customers={customers} finance={finance} creditOrigins={settings.creditOrigins} onSaveCreditOrigins={origins => setSettings(previous => ({ ...previous, creditOrigins: origins }))} onAction={handleFinanceAction} onOpenOrder={id => openOrderDetail(id, 'payment')} />}
-
         {activeTab === 'reports' && (
           <ReportsView
             sales={sales}
             stockMovements={stockMovements}
             purchases={purchases}
             products={products}
-            materials={materials}
             finance={finance}
+            onOpenSale={id => openOrderDetail(id, 'overview', true)}
+            backLabel={reportFromHome ? 'Início' : 'Gestão'}
+            onBack={() => { setActiveTab(reportFromHome ? 'home' : 'management'); window.scrollTo(0, 0); }}
             onOpenFinance={() => setActiveTab('finance')}
             onOpenPurchaseHistory={() => setActiveTab('purchases')}
           />
         )}
+
+        {activeTab !== 'reports' && isManagementTab(activeTab) && <ManagementView section={activeTab === 'management' ? null : activeTab} onSelect={section => {
+          if (section === 'consignments') setConsignmentInitialLocation(null);
+          setActiveTab(section || 'management');
+          if (section === 'reports') window.scrollTo(0, 0);
+        }}>
+        {activeTab === 'finance' && <FinanceView onSaveCustomer={handleSaveCustomer} sales={sales} customers={customers} finance={finance} creditOrigins={settings.creditOrigins} onSaveCreditOrigins={origins => setSettings(previous => ({ ...previous, creditOrigins: origins }))} onAction={handleFinanceAction} onOpenOrder={id => openOrderDetail(id, 'payment')} />}
+
 
         {activeTab === 'consignments' && <ConsignmentsView key={consignmentInitialLocation || 'list'} initialLocationId={consignmentInitialLocation} products={products} sales={sales} finance={finance} stockMovements={stockMovements} onAction={handleFinanceAction} />}
         {activeTab === 'discount-codes' && (
