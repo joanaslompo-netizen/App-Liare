@@ -681,6 +681,7 @@ export interface StockMovement {
     commissionPercent?: number;
     checkRows?: (Omit<ConsignmentCountRow, 'sold'> & { sold?: number; remaining: number })[];
     originalOperationId?: string;
+    originalSaleItemId?: string;
   };
   /** Local ID for a partner's stock; absent for the atelier. */
   locationId?: string;

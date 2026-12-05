@@ -287,9 +287,10 @@ cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSy
 const incorrect=cloud.sales.find((sale:any)=>sale.id==='consignment:cloud-incorrect-check');
 const correction={type:'consignment_reclassify',id:'cloud-correction',locationId:point.id,date:'2026-11-03',
   expectedStock:consignmentStockFingerprint(cloud.stockMovements,point.id),saleId:incorrect.id,expectedSale:consignmentFingerprint(incorrect),
-  productId:'cloud-consigned-product',destination:'loss',note:'Lote avariado'};
+  items:[{itemId:incorrect.items[0].id,quantity:1}],destination:'loss'};
 cloud=await service.executeFinanceInCloud('test',cloud,service.createWorkspaceSyncBase(cloud),correction);
-assert.equal(cloud.sales.find((sale:any)=>sale.id===incorrect.id).commercialStatus,'cancelled');
+assert.equal(cloud.sales.find((sale:any)=>sale.id===incorrect.id).quantity,2);
+assert.equal(cloud.sales.find((sale:any)=>sale.id===incorrect.id).totalRevenue,50);
 assert.equal(cloud.sales.find((sale:any)=>sale.id===consignedOrder.id).totalRevenue,consignedOrder.totalRevenue);
 assert.equal(cloud.stockMovements.filter((move:any)=>move.consignment?.operationId==='cloud-correction').length,2);
 assert.deepEqual(consignmentStock(cloud.stockMovements,point.id),[]);
