@@ -17,6 +17,7 @@ import { OrderDetailView, type OrderFocus } from "./components/OrderDetailView";
 import { applyFinanceCommand, emptyFinance, projectOrder, isActiveOrder, orderBalance, type FinanceCommand } from "./utils/financeLedger";
 import { executeFinanceInCloud } from "./services/cloudSync";
 import { saveWorkspaceSnapshot } from "./utils/storage";
+import { purchaseFingerprint } from './utils/purchaseEditing';
 import type { FinanceData, PurchasePayment, PurchaseEditOptions, StockMovement } from "./types";
 import { ensureOrderNumbers, getHighestOrderNumber } from './utils/orderNumbers';
 import { approveProjectRecipe } from './utils/projectSimulation';
@@ -209,12 +210,13 @@ export default function App() {
   const [quickNewSaleSignal, setQuickNewSaleSignal] = useState(0);
   const [quickNewMaterialSignal, setQuickNewMaterialSignal] = useState(0);
   const [homeNewProductionSignal, setHomeNewProductionSignal] = useState(0);
+  const [homePurchaseId, setHomePurchaseId] = useState<string | null>(null);
   const [homeNewPurchaseSignal, setHomeNewPurchaseSignal] = useState(0);
 
   useEffect(() => {
     if (activeTab !== 'sales') setQuickNewSaleSignal(0);
     if (activeTab !== 'productions') setHomeNewProductionSignal(0);
-    if (activeTab !== 'purchases') setHomeNewPurchaseSignal(0);
+    if (activeTab !== 'purchases') { setHomeNewPurchaseSignal(0); setHomePurchaseId(null); }
   }, [activeTab]);
 
   const workspaceState = useMemo<WorkspaceData>(() => ({
@@ -914,7 +916,11 @@ export default function App() {
     return handleFinanceAction(edit ? { ...values, ...edit, type: 'edit_purchase', date: new Date().toLocaleDateString('sv-SE') } : { ...values, type: 'purchase' });
   }, [handleFinanceAction]);
 
-  const handleDeletePurchase = useCallback((id: string) => { if(confirm('Cancelar a compra e reverter a entrada de estoque? O histórico será preservado.')) void handleFinanceAction({type:'cancel_purchase',purchaseId:id,date:new Date().toLocaleDateString('sv-SE')}); }, [handleFinanceAction]);
+  const handleReceivePurchase = useCallback((purchase: Purchase) =>
+    handleFinanceAction({ type: 'receive_purchase', purchaseId: purchase.id,
+      date: new Date().toLocaleDateString('sv-SE'), expectedFingerprint: purchaseFingerprint(purchase) }), [handleFinanceAction]);
+
+  const handleDeletePurchase = useCallback((id: string) => { if(confirm('Cancelar a compra? Se já entrou no estoque, a entrada será revertida. O histórico será preservado.')) void handleFinanceAction({type:'cancel_purchase',purchaseId:id,date:new Date().toLocaleDateString('sv-SE')}); }, [handleFinanceAction]);
 
   // ----------------------------------------------------
   // Production Handlers (Baixa de Insumos & Entrada no Estoque)
@@ -1712,6 +1718,10 @@ export default function App() {
               setQuickNewSaleSignal(value => value + 1);
               setActiveTab('sales');
             }}
+            onOpenPurchase={id => {
+              setHomePurchaseId(id);
+              setActiveTab('purchases');
+            }}
             onOpenNewPurchase={() => {
               setHomeNewPurchaseSignal(value => value + 1);
               setActiveTab('purchases');
@@ -1788,6 +1798,8 @@ export default function App() {
             materials={materials}
             suppliers={suppliers}
             onSavePurchase={handleSavePurchase}
+            onReceivePurchase={handleReceivePurchase}
+            initialPurchaseId={homePurchaseId}
             onQuickSaveMaterial={handleSaveMaterial}
             draftScope={user?.uid || 'offline'}
             onDeletePurchase={handleDeletePurchase}

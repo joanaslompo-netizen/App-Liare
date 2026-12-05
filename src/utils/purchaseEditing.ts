@@ -30,7 +30,7 @@ export function preservePurchaseUnits(previous: Purchase, items: PurchaseItem[])
 /** Share of a purchase still present in a moving-average stock pool. Unknown legacy history is left valued as recorded. */
 function retainedQuantity(material: Material, purchaseId: string, movements: StockMovement[]): number {
   const rows = movements.filter(move => move.type === 'material' && move.targetId === material.id);
-  const start = rows.findIndex(move => move.referenceId === purchaseId && move.quantity > 0 && ['Compra', 'Edição de compra'].includes(move.reason));
+  const start = rows.findIndex(move => move.referenceId === purchaseId && move.quantity > 0 && ['Compra', 'Edição de compra', 'Recebimento de compra'].includes(move.reason));
   if (start < 0) return 0;
   const later = rows.slice(start);
   let pool = material.currentStock - later.reduce((sum, move) => sum + move.quantity, 0), retained = 0;
@@ -47,7 +47,7 @@ function retainedQuantity(material: Material, purchaseId: string, movements: Sto
 }
 
 export function correctPurchaseStock(materials: Material[], movements: StockMovement[], purchases: Purchase[], previous: Purchase,
-  purchase: Purchase, originalStockApplied: boolean, updateStock: boolean, operationId: string, date: string) {
+  purchase: Purchase, originalStockApplied: boolean, updateStock: boolean, operationId: string, date: string, receiving = false) {
   const added: StockMovement[] = [];
   const aggregate = (record: Purchase, material: Material) => record.items.filter(row => row.materialId === material.id).reduce((sum, row) => ({
     quantity: sum.quantity + (row.baseQuantity ?? row.quantity * (material.packageQuantity || 1) * getUnitConversionMultiplier(row.unit || material.packageUnit, material.unit)),
@@ -71,12 +71,12 @@ export function correctPurchaseStock(materials: Material[], movements: StockMove
     const otherCost = otherQuantity > 0 ? Math.max(0, material.currentStock * average - retained * oldCost) / otherQuantity : average;
     const nextValue = delta >= 0 ? value + delta * newCost : value - removedOwn * newCost - (-delta - removedOwn) * otherCost;
     const inventoryUnitCost = quantity > 0 ? Math.max(0, nextValue) / quantity : 0;
-    const latest = purchases.filter(row => !row.cancelledAt && row.items.some(item => item.materialId === material.id))
+    const latest = purchases.filter(row => !row.cancelledAt && !row.awaitingReceipt && row.items.some(item => item.materialId === material.id))
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
     const latestValue = latest ? aggregate(latest, material) : undefined;
     const last = latestValue?.quantity ? latestValue.value / latestValue.quantity : quantity > 0 ? inventoryUnitCost : material.unitCost;
     if (delta) added.push({ id: `purchase_edit_${operationId}_${material.id}`, date, targetId: material.id, type: 'material', quantity: delta,
-      reason: 'Edição de compra', referenceId: purchase.id, businessUnitCost: newCost });
+      reason: receiving ? 'Recebimento de compra' : 'Edição de compra', referenceId: purchase.id, businessUnitCost: newCost });
     return { ...material, currentStock: Math.max(0, quantity), inventoryUnitCost, lastPurchaseUnitCost: last, unitCost: last,
       packagePrice: last * (material.packageQuantity || 1) * getUnitConversionMultiplier(material.packageUnit, material.unit), updatedAt: date };
   });

@@ -14,6 +14,8 @@ export interface PurchaseDraft {
   shippingCost: string;
   notes: string;
   updateStock: boolean;
+  awaitingReceipt?: boolean;
+  expectedDeliveryDate?: string;
   paymentType: 'paid' | 'later' | 'card';
   cardId: string;
   installments: number;

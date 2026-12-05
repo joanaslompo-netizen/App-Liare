@@ -89,6 +89,7 @@ export type FinanceCommand =
   | { type: 'refund_order'; saleId: string; amountCents: number; destination: 'credit'|'refund'; date: string; id: string; account: string }
   | ({ type: 'purchase'; purchase: Purchase; updateStock: boolean } & PurchasePayment)
   | ({ type: 'edit_purchase'; purchase: Purchase; updateStock: boolean; operationId: string; expectedFingerprint: string; originalStockApplied?: boolean; date: string } & PurchasePayment)
+  | { type: 'receive_purchase'; purchaseId: string; date: string; expectedFingerprint: string }
   | { type: 'cancel_purchase'; purchaseId: string; date: string }
   | { type: 'stock_adjust'; materialId: string; delta: number; date: string; id: string };
 
@@ -335,6 +336,8 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     if (next.purchases?.some(p => p.id === command.purchase.id)) return source;
     const purchase = command.purchase;
     requireDate(purchase.date);
+    if (purchase.awaitingReceipt && command.updateStock) fail('Uma compra aguardando entrega só entra no estoque no recebimento.');
+    if (purchase.expectedDeliveryDate) requireDate(purchase.expectedDeliveryDate);
     const card = command.cardId !== undefined ? finance.cards?.find(item => item.id === command.cardId) || fail('Selecione um cartão cadastrado.') : undefined;
     const installmentCount = command.installments ?? 1;
     if (!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 36 || cents(purchase.totalAmount) < installmentCount) fail('Informe de 1 a 36 parcelas, com valor mínimo de um centavo por parcela.');
@@ -356,15 +359,17 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
       return { ...it, baseQuantity, landedCost: it.totalPrice + money(shipping[i]) };
     });
     next.purchases = [{ ...purchase, items, stockApplied: command.updateStock, paymentPlan: { paidNow: command.paidNow, dueDate: firstDue, account: command.account, ...(card ? { cardId: card.id } : {}), installments: installmentCount } }, ...(next.purchases || [])];
-    next.materials = (next.materials || []).map(mat => {
-      const rows = items.filter(it => it.materialId === mat.id); if (!rows.length) return mat;
-      const quantity = rows.reduce((s,it)=>s+it.baseQuantity,0), value = rows.reduce((s,it)=>s+it.landedCost,0), last = value / quantity;
-      const oldQty = Math.max(0,mat.currentStock), current = command.updateStock ? oldQty + quantity : oldQty;
-      const average = command.updateStock ? (oldQty*(mat.inventoryUnitCost ?? mat.unitCost)+value)/(oldQty+quantity) : mat.inventoryUnitCost ?? mat.unitCost;
-      if (command.updateStock) next.stockMovements!.push({ id:`${purchase.id}_${mat.id}`,date:purchase.date,targetId:mat.id,type:'material',quantity,reason:'Compra',referenceId:purchase.id,businessUnitCost:last });
-      return { ...mat, currentStock:current, inventoryUnitCost:average, lastPurchaseUnitCost:last, unitCost:last, packagePrice:last*(mat.packageQuantity || 1)*getUnitConversionMultiplier(mat.packageUnit,mat.unit), updatedAt:purchase.date };
-    });
-    next.products = cascadeRecalculateAllProducts(next.materials,next.products);
+    if (!purchase.awaitingReceipt) {
+      next.materials = (next.materials || []).map(mat => {
+        const rows = items.filter(it => it.materialId === mat.id); if (!rows.length) return mat;
+        const quantity = rows.reduce((s,it)=>s+it.baseQuantity,0), value = rows.reduce((s,it)=>s+it.landedCost,0), last = value / quantity;
+        const oldQty = Math.max(0,mat.currentStock), current = command.updateStock ? oldQty + quantity : oldQty;
+        const average = command.updateStock ? (oldQty*(mat.inventoryUnitCost ?? mat.unitCost)+value)/(oldQty+quantity) : mat.inventoryUnitCost ?? mat.unitCost;
+        if (command.updateStock) next.stockMovements!.push({ id:`${purchase.id}_${mat.id}`,date:purchase.date,targetId:mat.id,type:'material',quantity,reason:'Compra',referenceId:purchase.id,businessUnitCost:last });
+        return { ...mat, currentStock:current, inventoryUnitCost:average, lastPurchaseUnitCost:last, unitCost:last, packagePrice:last*(mat.packageQuantity || 1)*getUnitConversionMultiplier(mat.packageUnit,mat.unit), updatedAt:purchase.date };
+      });
+      next.products = cascadeRecalculateAllProducts(next.materials,next.products);
+    }
     const values = allocateCents(cents(purchase.totalAmount), Array(installmentCount).fill(1));
     const bills: FinanceBill[] = values.map((amountCents, index) => ({ id: installmentCount === 1 ? `bill_${purchase.id}` : `bill_${purchase.id}_${index + 1}`, name: `Compra · ${purchase.supplierName}${installmentCount > 1 ? ` · ${index + 1}/${installmentCount}` : ''}`, category: 'Materiais', amountCents, dueDate: index === 0 ? firstDue : monthlyDueDate(firstDue, index, card?.dueDay), competenceDate: purchase.date, purchaseId: purchase.id, createdAt: new Date().toISOString(), ...(card ? { cardId: card.id } : {}), installmentNumber: index + 1, installmentCount }));
     finance.bills.push(...bills);
@@ -379,6 +384,8 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     requireDate(command.date);
     const originalStockApplied = previous.stockApplied ?? command.originalStockApplied;
     if (originalStockApplied === undefined) fail('Confirme se o estoque da compra original já foi registrado.');
+    if (!!previous.awaitingReceipt !== !!command.purchase.awaitingReceipt)
+      fail('Confirme a entrega em Registrar recebimento, ou cancele a compra se ela não vier.');
     const state = purchasePaymentState(previous, finance);
     // Reuse creation validation and cent allocation in an isolated preview; no original entry is applied again.
     const prepared = applyFinanceCommand({ ...next, purchases: next.purchases!.filter(purchase => purchase.id !== previous.id),
@@ -425,11 +432,33 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     if (!state.legacy) finance.bills = finance.bills.map(bill => bill.purchaseId === purchase.id && !bill.cancelledAt
       ? { ...bill, name: `Compra · ${purchase.supplierName}${(bill.installmentCount || 1) > 1 ? ` · ${bill.installmentNumber}/${bill.installmentCount}` : ''}` } : bill);
     next.purchases = next.purchases!.map(row => row.id === purchase.id ? purchase : row);
-    const stock = correctPurchaseStock(next.materials || [], next.stockMovements || [], next.purchases, previous, purchase,
-      originalStockApplied, command.updateStock, command.operationId, command.date);
+    if (!purchase.awaitingReceipt) {
+      const stock = correctPurchaseStock(next.materials || [], next.stockMovements || [], next.purchases, previous, purchase,
+        originalStockApplied, command.updateStock, command.operationId, command.date);
+      next.materials = stock.materials;
+      next.stockMovements!.push(...stock.movements);
+      if (next.materials.some((material, index) => material !== source.materials?.[index])) next.products = cascadeRecalculateAllProducts(next.materials, next.products);
+    }
+  }
+  if (command.type === 'receive_purchase') {
+    const original = next.purchases?.find(p => p.id === command.purchaseId) || fail('Compra não encontrada.');
+    if (original.cancelledAt) fail('Esta compra foi cancelada.');
+    if (original.receivedDate && original.stockApplied && !original.awaitingReceipt) return source;
+    if (!original.awaitingReceipt || original.stockApplied !== false) fail('Esta compra não está aguardando recebimento.');
+    if (purchaseFingerprint(original) !== command.expectedFingerprint)
+      fail('Esta compra mudou. Confira os itens antes de confirmar o recebimento.');
+    requireDate(command.date);
+    if (command.date < original.date) fail('O recebimento não pode ser anterior à compra.');
+    if (!original.items.length || original.items.some(item => !Number.isFinite(item.baseQuantity) || item.baseQuantity! <= 0 ||
+      !Number.isFinite(item.landedCost) || item.landedCost! < 0 || !next.materials?.some(m => m.id === item.materialId)))
+      fail('Confira os materiais e quantidades da compra antes de dar entrada no estoque.');
+    const purchase = { ...original, awaitingReceipt: false, receivedDate: command.date, stockApplied: true };
+    next.purchases = next.purchases!.map(row => row.id === purchase.id ? purchase : row);
+    const stock = correctPurchaseStock(next.materials || [], next.stockMovements || [], next.purchases,
+      original, purchase, false, true, `receipt_${purchase.id}`, command.date, true);
     next.materials = stock.materials;
     next.stockMovements!.push(...stock.movements);
-    if (next.materials.some((material, index) => material !== source.materials?.[index])) next.products = cascadeRecalculateAllProducts(next.materials, next.products);
+    next.products = cascadeRecalculateAllProducts(next.materials, next.products);
   }
   if (command.type === 'cancel_purchase') {
     const purchase = next.purchases?.find(p=>p.id===command.purchaseId) || fail('Compra não encontrada.');

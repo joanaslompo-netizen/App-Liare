@@ -29,6 +29,7 @@ interface HomeViewProps {
   onOpenNewMaterial?: () => void;
   onOpenNewSale?: () => void;
   onOpenNewPurchase?: () => void;
+  onOpenPurchase?: (id: string) => void;
   onOpenProduction?: (product?: Product) => void;
   onOpenSettings?: () => void;
   onOpenSale?: (saleId: string, focus?: 'payment' | 'delivery' | 'production') => void;
@@ -72,16 +73,20 @@ function MoreRows({ expanded, count, onClick }: { expanded: boolean; count: numb
 
 export const HomeView: React.FC<HomeViewProps> = ({
   consignmentSales = [], consignmentReceivableCents = 0, consignmentPieces = 0, consignmentLocationsCount = 0,
-  artisanName, materials, products, sales, todos, onUpdateTodos,
-  onNavigate, onOpenNewSale, onOpenNewPurchase, onOpenProduction, onOpenSale,
+  artisanName, materials, products, purchases, sales, todos, onUpdateTodos,
+  onNavigate, onOpenNewSale, onOpenNewPurchase, onOpenPurchase, onOpenProduction, onOpenSale,
 }) => {
   const [newTodoText, setNewTodoText] = useState('');
   const [newTodoPriority, setNewTodoPriority] = useState<'high' | 'normal' | 'low'>('normal');
   const [todoFilter, setTodoFilter] = useState<'pending' | 'completed'>('pending');
   const [showProduction, setShowProduction] = useState(false);
   const [showRestock, setShowRestock] = useState(false);
+  const [showPurchases, setShowPurchases] = useState(false);
   const [showMaterials, setShowMaterials] = useState(false);
   const today = localDateString();
+  const incomingPurchases = useMemo(() => purchases.filter(p => p.awaitingReceipt && !p.stockApplied && !p.cancelledAt)
+    .sort((a, b) => (a.expectedDeliveryDate || '9999-12-31').localeCompare(b.expectedDeliveryDate || '9999-12-31')
+      || b.date.localeCompare(a.date) || a.id.localeCompare(b.id)), [purchases]);
 
   const lowStockMaterials = useMemo(() => materials.filter(m =>
     !m.isVirtualRecipe && m.usageType !== 'durable' && !m.isPaused && m.minStock > 0 && m.currentStock <= m.minStock
@@ -158,6 +163,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button id="btn-home-quick-stock" type="button" onClick={() => onNavigate('materials')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e5dad1] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#57493f] hover:bg-[#faf5f0]"><SlidersHorizontal className="h-4 w-4" />Ajustar estoque</button>
         </div>
       </section>
+
+      {incomingPurchases.length > 0 && <section aria-label="Compras aguardando entrega" className={panelClass}>
+        <PanelHeading icon={Truck} title="Compras aguardando entrega" count={incomingPurchases.length} />
+        <ul className="divide-y divide-[#f0e9e2]">
+          {incomingPurchases.slice(0, showPurchases ? undefined : 4).map(purchase => {
+            const expected = purchase.expectedDeliveryDate;
+            const late = !!expected && expected < today;
+            const items = purchase.items.map(item => item.materialName);
+            return <li key={purchase.id}>
+              <button type="button" className={rowClass}
+                onClick={() => onOpenPurchase ? onOpenPurchase(purchase.id) : onNavigate('purchases')}>
+                <span className="min-w-0 flex-1">
+                  <strong className="block truncate text-sm text-[#352f2b]">{purchase.supplierName}</strong>
+                  <span className="block truncate text-xs text-[#74675f]">{items.join(' · ')}</span>
+                  <span className={late ? 'text-xs font-semibold text-red-700' : 'text-xs text-[#74675f]'}>
+                    {late ? 'Atrasada · ' : ''}{expected ? (expected === today ? 'Chega hoje' : `Prevista para ${formatDate(expected)}`) : 'Sem previsão'}
+                  </span>
+                </span>
+                <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[#92553f]" />
+              </button>
+            </li>;
+          })}
+        </ul>
+        <MoreRows expanded={showPurchases} count={incomingPurchases.length} onClick={() => setShowPurchases(value => !value)} />
+      </section>}
 
       <section aria-label="Resumo financeiro" className="grid gap-3 sm:grid-cols-3">
         <button type="button" onClick={() => onNavigate('reports')} className="rounded-2xl border border-[#e5dad1] bg-white px-5 py-4 text-left transition-colors hover:border-[#c98a72]">
