@@ -9,8 +9,8 @@ export type ConsignmentStockCommand =
   | { type: 'consignment_send'; id: string; locationId: string; date: string; opening: boolean; items: { productId: string; quantity: number; unitPriceCents: number }[] }
   | { type: 'consignment_withdraw'; id: string; locationId: string; date: string; expectedStock: string; items: { productId: string; quantity: number }[]; note: string }
   | { type: 'consignment_check'; id: string; locationId: string; date: string; periodStart: string; expectedStock: string; expectedCommission: number; rows: ConsignmentCountRow[]; note: string }
-  | { type: 'consignment_adjust'; id: string; locationId: string; date: string; expectedStock: string; productId: string; counted: number; note: string }
-  | { type: 'consignment_reclassify'; id: string; locationId: string; date: string; expectedStock: string; saleId: string; expectedSale: string; productId: string; destination: 'loss' | 'adjustment'; note: string }
+  | { type: 'consignment_adjust'; id: string; locationId: string; date: string; expectedStock: string; productId: string; counted: number; note?: string }
+  | { type: 'consignment_reclassify'; id: string; locationId: string; date: string; expectedStock: string; saleId: string; expectedSale: string; items: { itemId: string; quantity: number }[]; destination: 'loss' | 'adjustment'; note?: string }
   | { type: 'consignment_undo'; id: string; locationId: string; date: string; originalId: string; expectedStock: string };
 export type ConsignmentLot = { id: string; productId: string; name: string; quantity: number; unitPriceCents: number; businessCost: number; laborCost: number };
 const fail = (message: string): never => { throw new Error(message); };
@@ -22,6 +22,17 @@ export const consignmentChecks = (moves: StockMovement[], locationId: string) =>
   const undone = new Set(moves.filter(move => move.consignment?.locationId === locationId && move.consignment.kind === 'undo').map(move => move.consignment!.originalOperationId));
   return moves.filter(move => move.consignment?.locationId === locationId && move.consignment.kind === 'check' && !undone.has(move.consignment.operationId));
 };
+/** Pair the stable item ids from a conference with its immutable original sale movements.
+ * Reclassifications append new movements, and may remove lines from the current sale.
+ */
+export function consignmentSaleMovements(sale: Sale, moves: StockMovement[]) {
+  const index = (move: StockMovement) => Number(move.id.slice(move.id.lastIndexOf(':') + 1));
+  const original = moves.filter(move => move.locationId === sale.consignmentLocationId && move.referenceId === sale.id &&
+    move.consignment?.kind === 'sale' && `consignment:${move.consignment.operationId}` === sale.id && move.consignment.lotId &&
+    move.quantity < 0 && Number.isSafeInteger(index(move))).sort((a,b) => index(a) - index(b));
+  return new Map(original.map((move, i) => [`${sale.id}:${i}`, move]));
+}
+
 export function consignmentLots(moves: StockMovement[], locationId: string): ConsignmentLot[] {
   const lots = new Map<string, ConsignmentLot>();
   for (const move of moves) {
@@ -178,7 +189,6 @@ export function applyConsignmentStockCommand<T extends LedgerWorkspace>(source: 
   }
   if (command.type === 'consignment_adjust') {
     if (!whole(command.counted)) fail('Informe o saldo real em unidades inteiras, a partir de zero.');
-    if (!command.note.trim()) fail('Informe o motivo do ajuste.');
     const lots = consignmentLots(moves, location.id).filter(lot => lot.productId === command.productId);
     const reference = lots.at(-1) || fail('Este produto não tem histórico neste local. Use Saldo inicial para cadastrá-lo.');
     const previous = lots.reduce((sum, lot) => sum + lot.quantity, 0);
@@ -186,7 +196,7 @@ export function applyConsignmentStockCommand<T extends LedgerWorkspace>(source: 
     if (!delta) fail('O saldo informado já está registrado.');
     const addAdjustment = (lot: ConsignmentLot, id: string, lotId: string, quantity: number) =>
       add({ id, date: command.date, targetId: lot.productId, type: 'product', quantity, locationId: location.id,
-        businessUnitCost: lot.businessCost, reason: 'Ajuste de estoque consignado', referenceId: command.id, note: command.note.trim() },
+        businessUnitCost: lot.businessCost, reason: 'Ajuste de estoque consignado', referenceId: command.id, ...(command.note?.trim() ? { note: command.note.trim() } : {}) },
         { kind: 'adjustment', lotId, productName: lot.name, unitPriceCents: lot.unitPriceCents, laborUnitCost: lot.laborCost });
     if (delta > 0) addAdjustment(reference, `${command.id}:lot`, `${command.id}:lot`, delta);
     else {
@@ -200,31 +210,50 @@ export function applyConsignmentStockCommand<T extends LedgerWorkspace>(source: 
   }
   if (command.type === 'consignment_reclassify') {
     if (command.destination !== 'loss' && command.destination !== 'adjustment') fail('Escolha descarte ou ajuste.');
-    if (!command.note.trim()) fail('Informe o motivo da correção.');
     const sale = sales.find(value => value.id === command.saleId && value.consignmentLocationId === location.id &&
       value.commercialStatus !== 'cancelled' && value.commercialStatus !== 'draft') || fail('Venda consignada não encontrada ou já corrigida.');
     if (consignmentFingerprint(sale) !== command.expectedSale) fail('O acerto mudou. Reabra antes de corrigir.');
     const reversed = new Set(finance.entries.filter(entry => entry.kind === 'reversal').map(entry => entry.referenceId));
     if (sale.legacyPaidCents || finance.entries.some(entry => entry.saleId === sale.id && entry.kind !== 'reversal' && !reversed.has(entry.id)))
       fail('Já há um repasse ou outro lançamento financeiro neste acerto. Confira ou estorne no Financeiro antes de corrigir.');
-    const replaced = (sale.items || []).filter(item => item.productId === command.productId);
-    const qty = replaced.reduce((sum, item) => sum + item.quantity, 0);
-    const original = moves.filter(move => move.locationId === location.id && move.referenceId === sale.id &&
-      move.targetId === command.productId && move.consignment?.kind === 'sale' && move.quantity < 0 && move.consignment.lotId);
-    if (!qty || original.reduce((sum, move) => sum - move.quantity, 0) !== qty)
-      fail('Não foi possível conferir quais peças deram origem a essa venda. Nenhuma alteração foi feita.');
-    // Keep the original movement and its lot. The paired correction has zero net
-    // stock effect, even when a newer conference or shipment exists.
+    const selection = new Map(command.items.map(item => [item.itemId, item.quantity]));
+    if (!selection.size || selection.size !== command.items.length ||
+      command.items.some(item => !item.itemId || !whole(item.quantity) || !item.quantity))
+      fail('Informe quantidades inteiras para pelo menos um item, sem repetições.');
+    const original = consignmentSaleMovements(sale, moves);
+    for (const [itemId, quantity] of selection) {
+      const item = sale.items?.find(line => line.id === itemId);
+      if (!item || quantity > item.quantity) fail('A quantidade para corrigir supera a quantidade vendida neste item.');
+      const move = original.get(itemId);
+      if (!move || move.targetId !== item.productId || -move.quantity < item.quantity ||
+        move.consignment!.unitPriceCents !== cents(item.unitPrice))
+        fail('Não foi possível conferir o lote original de um dos itens. Nenhuma alteração foi feita.');
+    }
+    // The paired movements have zero net stock impact on the original lot.
     const reason = command.destination === 'loss' ? 'Venda corrigida para descarte' : 'Venda corrigida para ajuste de estoque';
-    original.forEach((move, index) => {
-      const detail = { ...move.consignment!, originalOperationId: move.consignment!.operationId };
-      const base = { ...move, note: command.note.trim() };
-      add({ ...base, id: `${command.id}:${index}:reverse`, date: command.date, quantity: -move.quantity, reason: 'Estorno de venda consignada incorreta' },
+    const note = command.note?.trim();
+    command.items.forEach(({ itemId, quantity }, index) => {
+      const move = original.get(itemId)!;
+      const detail = { ...move.consignment!, originalOperationId: move.consignment!.operationId, originalSaleItemId: itemId };
+      const base = { ...move, note: note || undefined };
+      add({ ...base, id: `${command.id}:${index}:reverse`, date: command.date, quantity, reason: 'Estorno de venda consignada incorreta' },
         { ...detail, kind: 'reclassify' });
-      add({ ...base, id: `${command.id}:${index}:replacement`, date: sale.date, reason },
+      add({ ...base, id: `${command.id}:${index}:replacement`, date: sale.date, quantity: -quantity, reason },
         { ...detail, kind: command.destination });
     });
-    const items = (sale.items || []).filter(item => item.productId !== command.productId);
+    const items = (sale.items || []).flatMap(item => {
+      const removed = selection.get(item.id || '') || 0;
+      if (!removed) return [item];
+      const quantity = item.quantity - removed;
+      if (!quantity) return [];
+      return [{ ...item, quantity, totalCost: quantity * item.unitCost,
+        ...(item.deliveredQuantity !== undefined ? { deliveredQuantity: Math.max(0, item.deliveredQuantity - removed) } : {}),
+        ...(item.stockConsumedQuantity !== undefined ? { stockConsumedQuantity: Math.max(0, item.stockConsumedQuantity - removed) } : {}),
+        ...(item.totalRevenue !== undefined ? { totalRevenue: cents(item.unitPrice) * quantity / 100 } : {}),
+        ...(item.subtotal !== undefined ? { subtotal: cents(item.unitPrice) * quantity / 100 } : {}),
+        ...(item.totalProfit !== undefined ? { totalProfit: (item.unitPrice - item.unitCost) * quantity } : {}),
+      }];
+    });
     let revised: Sale;
     if (!items.length) revised = { ...sale, commercialStatus: 'cancelled', cancelledAt: command.date };
     else {

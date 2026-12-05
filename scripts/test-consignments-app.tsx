@@ -86,7 +86,7 @@ assert.equal(([...document.querySelectorAll('button')].find(button=>button.textC
 assert.equal(consignmentStock(data.stockMovements,'other')[0].quantity,5);assert.equal(data.products.find((product:any)=>product.id==='other-only').currentStock,9);
 // A product whose recorded count was zero can be corrected without generating sales.
 const beforeAdjust=JSON.stringify({finance:data.finance,sales:data.sales});
-await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');await fill('Motivo do ajuste','Contagem digitada errado');
+await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');
 await click('Salvar ajuste');data=saved();
 assert.equal(JSON.stringify({finance:data.finance,sales:data.sales}),beforeAdjust);
 assert.equal(consignmentStock(data.stockMovements,locationId)[0].quantity,3);
@@ -98,16 +98,40 @@ await click('Confirmar conferência');data=saved();
 assert.equal(JSON.stringify({finance:data.finance,sales:data.sales}),beforeAdjust);
 assert.equal(consignmentStock(data.stockMovements,locationId).length,0);
 assert.equal(data.stockMovements.findLast((move:any)=>move.consignment?.kind==='loss').quantity,-3);
-// Seed another local count, classify it as a sale, then correct it from the retained acerto.
-await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');await fill('Motivo do ajuste','Saldo do lote confirmado');
-await click('Salvar ajuste');await click('Conferir período');await fill('Vendidas','3');
+// Correct several sale lines with unequal quantities and without an observation.
+await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');await click('Salvar ajuste');
+await click('Ajustar estoque');await fill('Produto do ajuste','child');await fill('Saldo real no local','2');await click('Salvar ajuste');
+await click('Conferir período');
+async function numeric(label: string, value: string) {
+  const field = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`); assert(field,label);
+  await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value')!.set!.call(field,value);
+    field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
+}
+const count = document.querySelector('form[aria-label="Conferência do período consignado"]')!;
+const countLabels=[...count.querySelectorAll('input[aria-label^="Vendidas · "]')].map(field=>field.getAttribute('aria-label')!);
+assert.equal(countLabels.length,2);
+for(const label of countLabels) await numeric(label,label.endsWith('Vela teste')?'3':'2');
 await act(async()=>[...document.querySelectorAll('label')].find(label=>label.textContent?.includes('Conferi as quantidades'))!.querySelector('input')!.click());
 await click('Confirmar conferência');data=saved();
-const badSale=data.sales[0].id, beforeCorrection=JSON.stringify(data.finance);
-await click('Corrigir venda registrada por engano');await fill('Produto vendido por engano','p');await fill('Classificar como','loss');
-await fill('Motivo da correção','Lote ruim');await click('Confirmar correção');
-data=saved();assert.equal(data.sales.find((sale:any)=>sale.id===badSale).commercialStatus,'cancelled');
-assert.equal(data.stockMovements.findLast((move:any)=>move.consignment?.kind==='loss').quantity,-3);
+const badSale=data.sales[0], beforeCorrection=JSON.stringify(data.finance);
+await click('Corrigir venda registrada por engano');
+const form=document.querySelector('form[aria-label="Corrigir venda consignada"]')!;
+const maxButtons=[...form.querySelectorAll<HTMLButtonElement>('button[aria-label^="Máximo de"]')];assert.equal(maxButtons.length,2);
+const q = badSale.items.findIndex((line:any)=>line.productId==='child');
+const v = badSale.items.findIndex((line:any)=>line.productId==='p');
+const quantityLabel=`Quantidade para corrigir: Vela teste (item ${v+1})`;
+await numeric(quantityLabel,'4');
+assert(form.querySelector('[role="alert"]'));
+await numeric(quantityLabel,'1');
+await act(async()=>maxButtons[q].click());
+assert.equal((form.querySelectorAll<HTMLInputElement>('input[type="number"]')[q]).value,'2');
+assert.match(form.textContent!,/3 un. a corrigir/);
+await fill('Classificar como','loss');
+await click('Confirmar correção');
+data=saved();const rem=data.sales.find((sale:any)=>sale.id===badSale.id);
+assert.equal(rem.commercialStatus,'confirmed');
+assert.deepEqual(rem.items.map((line:any)=>[line.productId,line.quantity]),[['p',2]]);
+assert.equal(rem.totalRevenue,50);
 assert.equal(consignmentStock(data.stockMovements,locationId).length,0);
 assert.equal(JSON.stringify(data.finance),beforeCorrection);
 assert.deepEqual(alerts,[]);

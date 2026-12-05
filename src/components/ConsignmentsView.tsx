@@ -3,7 +3,7 @@ import { ArrowLeft, Store, Plus, Package, PackageMinus, ClipboardCheck, Wallet, 
 import type { ConsignmentLocation, ConsignmentCountRow, FinanceData, Product, Sale, StockMovement } from '../types';
 import type { FinanceAction } from './FinanceView';
 import { activeEntries, cents, isActiveOrder, money, newId, orderBalance, orderPaid } from '../utils/financeLedger';
-import { availableAtelier, consignmentChecks, consignmentFingerprint, consignmentLots, consignmentStock, consignmentStockFingerprint, previewConsignmentCheck } from '../utils/consignments';
+import { availableAtelier, consignmentChecks, consignmentFingerprint, consignmentLots, consignmentSaleMovements, consignmentStock, consignmentStockFingerprint, previewConsignmentCheck } from '../utils/consignments';
 import { formatCurrency, formatDate, formatNumber } from '../utils/formatters';
 import { localDateString } from '../utils/localDate';
 import { FinancialAccountSelect } from './FinancialAccountSelect';
@@ -89,8 +89,8 @@ function ConsignmentSaleCard({ sale, finance, showDetails, location, moves, onAc
 }) {
   const [correcting, setCorrecting] = useState(false);
   const hasReceipt = !!sale.legacyPaidCents || activeEntries(finance).some(entry => entry.saleId === sale.id);
-  const canCorrect = !!location && (sale.items || []).some(item => moves.some(move => move.locationId === location.id
-    && move.referenceId === sale.id && move.targetId === item.productId && move.consignment?.kind === 'sale'));
+  const originalMoves = consignmentSaleMovements(sale, moves);
+  const canCorrect = !!location && (sale.items || []).some(item => item.id && originalMoves.get(item.id)?.targetId === item.productId);
   return <article className="rounded-xl border border-[#e5dad1] p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{formatDate(sale.consignmentPeriodStart || sale.date)} a {formatDate(sale.date)}</strong><span className={orderBalance(sale, finance) ? 'text-amber-800' : 'text-emerald-800'}>{orderBalance(sale, finance) ? 'Repasse pendente' : 'Repasse recebido'}</span></div>
           <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><div><dt className="text-xs text-stone-500">Vendas · {sale.quantity} un.</dt><dd>{formatCurrency(sale.totalRevenue)}</dd></div><div><dt className="text-xs text-stone-500">Comissão · {formatNumber(sale.consignmentCommissionPercent || 0, 4)}%</dt><dd>−{currency(sale.consignmentCommissionCents || 0)}</dd></div><div><dt className="text-xs text-stone-500">Repassado</dt><dd>{currency(orderPaid(sale, finance))}</dd></div><div><dt className="text-xs text-stone-500">Falta receber</dt><dd className="font-semibold">{currency(orderBalance(sale, finance))}</dd></div></dl>
           <details className="mt-3" open={showDetails ? true : undefined}><summary className="cursor-pointer text-[#92553f]">Ver produtos e recebimentos</summary><ul className="mt-2 space-y-1">{sale.items?.map(item => <li key={item.id}>{item.quantity} × {item.productName} · {formatCurrency(item.unitPrice)}</li>)}</ul>{activeEntries(finance).filter(entry => entry.saleId === sale.id && entry.kind === 'receipt').map(entry => <p className="mt-2" key={entry.id}>{formatDate(entry.date)} · {entry.method} · {currency(entry.amountCents)}</p>)}{sale.notes && <p className="mt-2 whitespace-pre-wrap">{sale.notes}</p>}</details>
@@ -236,7 +236,7 @@ function AdjustForm({ location, moves, onAction, onCancel }: {
   }
   const original = catalog.get(target);
   const valid = !!original && counted.trim() !== '' && Number.isSafeInteger(Number(counted)) && Number(counted) >= 0 &&
-    Number(counted) !== original.quantity && !!note.trim();
+    Number(counted) !== original.quantity;
   return <form aria-label="Ajuste de estoque consignado" className={`${panel} space-y-4`}
     onSubmit={async event => {
       event.preventDefault(); if (busy || !valid) return;
@@ -255,7 +255,7 @@ function AdjustForm({ location, moves, onAction, onCancel }: {
     <Field label="Saldo real no local"><input required disabled={!original} type="number" min="0" step="1" inputMode="numeric"
       className={input} value={counted} onChange={event => setCounted(event.target.value)} /></Field>
     {original && <p className="text-sm text-stone-700">Saldo registrado: {original.quantity} un.{counted !== '' && ` · Novo saldo: ${counted} un.`}</p>}
-    <Field label="Motivo do ajuste"><input required className={input} value={note} onChange={event => setNote(event.target.value)} /></Field>
+    <Field label="Observação do ajuste (opcional)"><input className={input} value={note} onChange={event => setNote(event.target.value)} /></Field>
     <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy || !valid}>{busy ? 'Salvando…' : 'Salvar ajuste'}</button>
       <button type="button" className={secondary} disabled={busy} onClick={onCancel}>Cancelar</button></div>
   </form>;
@@ -263,36 +263,66 @@ function AdjustForm({ location, moves, onAction, onCancel }: {
 
 function ReclassifyForm({ sale, moves, onAction, onCancel }: { key?: string; sale: Sale; moves: StockMovement[]; onAction: FinanceAction; onCancel: () => void }) {
   const [id] = useState(newId), [snapshot] = useState(() => [...moves]);
-  const [productId, setProductId] = useState(''), [destination, setDestination] = useState<''|'loss'|'adjustment'>('');
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [destination, setDestination] = useState<''|'loss'|'adjustment'>('');
   const [note, setNote] = useState(''), [busy, setBusy] = useState(false);
-  const options = new Map<string, { name: string; quantity: number }>();
-  for (const item of sale.items || []) {
-    const value = options.get(item.productId) ?? { name: item.productName, quantity: 0 };
-    options.set(item.productId, { name: value.name, quantity: value.quantity + item.quantity });
-  }
-  const selected = options.get(productId);
-  return <form aria-label="Corrigir venda consignada" className="mt-3 space-y-3 rounded-xl bg-[#faf7f2] p-3"
+  const originalMoves = consignmentSaleMovements(sale, snapshot);
+  const rows = (sale.items || []).map((item, index) => {
+    const move = item.id ? originalMoves.get(item.id) : undefined;
+    const eligible = !!move && move.targetId === item.productId && -move.quantity >= item.quantity &&
+      move.consignment?.unitPriceCents === cents(item.unitPrice);
+    const raw = amounts[item.id || ''] || '';
+    const quantity = raw === '' ? 0 : Number(raw);
+    const invalid = !Number.isSafeInteger(quantity) || quantity < 0 || quantity > item.quantity;
+    return { item, index, eligible, raw, quantity, invalid };
+  });
+  const chosen = rows.filter(row => row.eligible && !row.invalid && row.quantity > 0);
+  const valid = chosen.length > 0 && !rows.some(row => row.invalid);
+  const totalQuantity = chosen.reduce((sum,row) => sum + row.quantity,0);
+  const value = chosen.reduce((sum,row) => sum + row.quantity * cents(row.item.unitPrice),0);
+  const setQuantity = (itemId: string, raw: string) => setAmounts(previous => ({ ...previous, [itemId]: raw }));
+  return <form aria-label="Corrigir venda consignada" className="mt-3 min-w-0 space-y-3 rounded-xl bg-[#faf7f2] p-3"
     onSubmit={async event => {
       event.preventDefault();
-      if (!selected || !destination || !note.trim() || busy || !sale.consignmentLocationId) return;
+      if (!valid || !destination || busy || !sale.consignmentLocationId) return;
       const kind = destination === 'loss' ? 'descarte' : 'ajuste de estoque';
-      if (!confirm(`Corrigir ${selected.quantity} un. de ${selected.name} para ${kind}? O saldo físico não será alterado.`)) return;
+      if (!confirm(`Corrigir ${totalQuantity} un. para ${kind} e retirar ${currency(value)} das vendas? O saldo físico permanece igual.`)) return;
       setBusy(true);
       try { if (await onAction({ type: 'consignment_reclassify', id, locationId: sale.consignmentLocationId,
         date: localDateString(), expectedStock: consignmentStockFingerprint(snapshot, sale.consignmentLocationId),
-        saleId: sale.id, expectedSale: consignmentFingerprint(sale), productId, destination, note })) onCancel(); }
+        saleId: sale.id, expectedSale: consignmentFingerprint(sale),
+        items: chosen.map(row => ({ itemId: row.item.id!, quantity: row.quantity })), destination, note })) onCancel(); }
       finally { setBusy(false); }
     }}>
-    <p className="text-sm text-stone-600">Corrige todas as unidades do produto neste acerto, sem mudar o saldo atual do local. As outras vendas ficam como estão.</p>
-    <Field label="Produto vendido por engano"><select required className={input} value={productId} onChange={event => setProductId(event.target.value)}>
-      <option value="">Selecione um produto</option>
-      {[...options].map(([value, item]) => <option key={value} value={value}>{item.name} · {item.quantity} un.</option>)}
-    </select></Field>
+    <p className="text-sm text-stone-600">Escolha quantas unidades corrigir de cada item. Deixe em branco os itens que continuam como venda.</p>
+    <ul aria-label="Itens da venda" className="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
+      {rows.map(({ item, index, eligible, raw, invalid }) => <li key={item.id || index} className="space-y-2 p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0"><strong className="block wrap-break-word text-sm">{item.productName}</strong>
+            <span className="block text-xs text-stone-600">{item.quantity} un. × {currency(cents(item.unitPrice))}</span></div>
+          <strong className="shrink-0 whitespace-nowrap text-sm">{currency(item.quantity * cents(item.unitPrice))}</strong>
+        </div>
+        {eligible ? <div className="space-y-1.5">
+          <label htmlFor={`${id}-qty-${index}`} className="block text-xs font-semibold text-stone-600">Quantidade a corrigir</label>
+          <div className="flex items-center gap-2">
+          <input id={`${id}-qty-${index}`} aria-label={`Quantidade para corrigir: ${item.productName} (item ${index + 1})`}
+            type="number" min="0" max={item.quantity} step="1" inputMode="numeric" value={raw} placeholder="0" aria-invalid={invalid}
+            className={`${input} !w-20 min-h-11 py-1`} onChange={event => setQuantity(item.id!, event.target.value)} disabled={busy} />
+          <button type="button" aria-label={`Máximo de ${item.productName} (item ${index + 1})`}
+            className={`${secondary} min-h-11 px-3 py-1`} onClick={() => setQuantity(item.id!, String(item.quantity))} disabled={busy}>Máx.</button>
+          </div>
+          {invalid && <p role="alert" className="text-xs text-red-800">Informe de 0 a {item.quantity}, sem frações.</p>}
+        </div> : <p className="text-xs text-amber-800">Não foi possível vincular este item ao lote original.</p>}
+      </li>)}
+    </ul>
     <Field label="Classificar como"><select required className={input} value={destination} onChange={event => setDestination(event.target.value as typeof destination)}>
       <option value="">Selecione</option><option value="loss">Descarte (lote ruim, avaria)</option><option value="adjustment">Ajuste de estoque (registro errado)</option>
     </select></Field>
-    <Field label="Motivo da correção"><input required className={input} value={note} onChange={event => setNote(event.target.value)} /></Field>
-    <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy || !selected || !destination || !note.trim()}>{busy ? 'Corrigindo…' : 'Confirmar correção'}</button>
+    <Field label="Observação da correção (opcional)"><input className={input} value={note} onChange={event => setNote(event.target.value)} /></Field>
+    {totalQuantity > 0 && <p aria-live="polite" className="rounded-lg bg-white p-2 text-sm font-semibold">
+      {totalQuantity} un. a corrigir · {currency(value)} a retirar das vendas
+    </p>}
+    <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy || !valid || !destination}>{busy ? 'Corrigindo…' : 'Confirmar correção'}</button>
       <button type="button" className={secondary} disabled={busy} onClick={onCancel}>Cancelar</button></div>
   </form>;
 }

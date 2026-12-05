@@ -122,7 +122,7 @@ assert.deepEqual(noSales.finance, three.finance);
 assert.deepEqual(noSales.products, three.products);
 
 const fixBalance = { type: 'consignment_adjust', id: 'balance-zero', locationId: 'store', date: '2026-11-03', productId: 'p', counted: 0,
-  expectedStock: check3.expectedStock, note: 'O saldo anterior foi digitado errado' } satisfies FinanceCommand;
+  expectedStock: check3.expectedStock } satisfies FinanceCommand;
 const fixed = applyFinanceCommand(three, fixBalance);
 assert.equal(consignmentStock(fixed.stockMovements, 'store').length, 0);
 assert.equal(fixed.stockMovements.at(-1)!.consignment?.kind, 'adjustment');
@@ -141,7 +141,7 @@ const mistake = applyFinanceCommand(three, { ...check3, rows: [{ productId: 'p',
 const refilled = applyFinanceCommand(mistake, { ...send, id: 'replenished', date: '2026-11-04', items: [{...send.items[0], quantity: 2 }] });
 const correction = { type:'consignment_reclassify', id:'correct-three', locationId:'store', date:'2026-11-05',
   expectedStock:consignmentStockFingerprint(refilled.stockMovements,'store'), saleId:mistake.sales[0].id, expectedSale:consignmentFingerprint(mistake.sales[0]),
-  productId:'p', destination:'loss', note:'Três velas descartadas por lote ruim' } satisfies FinanceCommand;
+  items:[{ itemId:mistake.sales[0].items![0].id!, quantity:3 }], destination:'loss', note:'Três velas descartadas por lote ruim' } satisfies FinanceCommand;
 const reclassified = applyFinanceCommand(refilled, correction);
 assert.equal(reclassified.sales[0].commercialStatus,'cancelled');
 assert.equal(salesReportLines(reclassified.sales,reclassified.products,reclassified.finance,'all','delivered').length,0);
@@ -169,10 +169,48 @@ pair = applyFinanceCommand(pair,{...send,items:[{ ...send.items[0],quantity:3 },
 pair = applyFinanceCommand(pair,{...check3,expectedStock:consignmentStockFingerprint(pair.stockMovements,'store'),
   rows:[{productId:'p',sold:3,returned:0,lost:0},{productId:'q',sold:2,returned:0,lost:0}]});
 const editedPair = applyFinanceCommand(pair,{...correction,expectedStock:consignmentStockFingerprint(pair.stockMovements,'store'),
-  saleId:pair.sales[0].id,expectedSale:consignmentFingerprint(pair.sales[0])});
+  saleId:pair.sales[0].id,expectedSale:consignmentFingerprint(pair.sales[0]),items:[{itemId:pair.sales[0].items![0].id!,quantity:3}]});
 assert.equal(editedPair.sales[0].totalRevenue,34);
 assert.equal(editedPair.sales[0].consignmentCommissionCents,680);
 assert.deepEqual(editedPair.sales[0].items,pair.sales[0].items?.filter(item=>item.productId==='q'));
 assert.equal(editedPair.sales[0].commercialStatus,'confirmed');
 assert.deepEqual(consignmentStock(editedPair.stockMovements,'store'),consignmentStock(pair.stockMovements,'store'));
 console.log('Conferência explícita: descarte puro, ajuste neutro e correção de venda antiga sem mudar saldo ou caixa passaram.');
+
+const pLine = pair.sales[0].items![0], qLine = pair.sales[0].items![1];
+const changeSome = { ...correction, id:'correct-some', expectedStock:consignmentStockFingerprint(pair.stockMovements,'store'),
+  saleId:pair.sales[0].id, expectedSale:consignmentFingerprint(pair.sales[0]), note: undefined,
+  items:[{itemId:pLine.id!,quantity:1},{itemId:qLine.id!,quantity:2}] };
+const fewer = applyFinanceCommand(pair,changeSome);
+assert.equal(fewer.sales[0].totalRevenue,50);
+assert.equal(fewer.sales[0].quantity,2);
+assert.equal(fewer.sales[0].items![0].deliveredQuantity,2);
+assert.equal(fewer.sales[0].items![0].totalCost,30);
+assert.equal(fewer.sales[0].consignmentCommissionCents,1000);
+assert.deepEqual(fewer.finance,pair.finance);
+assert.deepEqual(consignmentStock(fewer.stockMovements,'store'),[]);
+assert.deepEqual(fewer.stockMovements.slice(-4).map(move=>move.quantity),[1,-1,2,-2]);
+assert.equal(fewer.stockMovements.at(-1)?.note,undefined);
+assert.throws(()=>applyFinanceCommand(pair,{...changeSome,items:[{itemId:pLine.id!,quantity:4}]}),/supera/);
+assert.throws(()=>applyFinanceCommand(pair,{...changeSome,items:[{itemId:pLine.id!,quantity:1},{itemId:pLine.id!,quantity:1}]}),/repetições/);
+assert.throws(()=>applyFinanceCommand(fewer,{...changeSome,id:'stale'}),/estoque.*mudou/);
+assert.equal(applyFinanceCommand(fewer,changeSome),fewer);
+
+// One product can have two original lots with different prices. Selecting the
+// second line must reduce only that lot, even after another line is removed.
+let priced = applyFinanceCommand(base(),{...send,items:[{...send.items[0],quantity:2}]});
+priced = applyFinanceCommand(priced,{...send,id:'different-price',items:[{...send.items[0],quantity:3,unitPriceCents:3500}]});
+priced = applyFinanceCommand(priced,{...check3,expectedStock:consignmentStockFingerprint(priced.stockMovements,'store'),
+  rows:[{productId:'p',sold:5,returned:0,lost:0}]});
+const [firstLot, secondLot] = priced.sales[0].items!;
+const oneLot = applyFinanceCommand(priced,{...changeSome,id:'correct-first-price',saleId:priced.sales[0].id,
+  expectedSale:consignmentFingerprint(priced.sales[0]),expectedStock:consignmentStockFingerprint(priced.stockMovements,'store'),
+  items:[{itemId:firstLot.id!,quantity:2}]});
+const later = applyFinanceCommand(oneLot,{...changeSome,id:'correct-second-price',saleId:oneLot.sales[0].id,
+  expectedSale:consignmentFingerprint(oneLot.sales[0]),expectedStock:consignmentStockFingerprint(oneLot.stockMovements,'store'),
+  items:[{itemId:secondLot.id!,quantity:1}]});
+assert.deepEqual(later.sales[0].items!.map(it=>[it.id,it.quantity,it.unitPrice]),[[secondLot.id,2,35]]);
+assert.equal(later.sales[0].totalRevenue,70);
+assert.equal(later.stockMovements.at(-1)?.consignment?.lotId,'different-price:lot:0');
+assert.equal(later.stockMovements.at(-1)?.consignment?.originalSaleItemId,secondLot.id);
+console.log('Correção parcial em lote: quantidades, limites, preços, ausência de nota e idempotência passaram.');
