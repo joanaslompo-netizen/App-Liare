@@ -5,11 +5,12 @@ import {
   Sparkles, Trash2, Truck, type LucideIcon,
 } from 'lucide-react';
 import { Material, Product, Purchase, Sale, TodoItem, NavTab } from '../types';
-import { isActiveOrder, orderItems } from '../utils/financeLedger';
+import { isActiveOrder, money, orderItems } from '../utils/financeLedger';
 import { localDateString } from '../utils/localDate';
 import { getInvoiceTotals } from '../utils/invoice';
 import { formatCurrency, formatPercent, formatDate } from '../utils/formatters';
 import { getSaleFinancials } from '../utils/financials';
+import { recordedSalesReport } from '../utils/salesReports';
 
 interface HomeViewProps {
   consignmentSales?: Sale[];
@@ -103,8 +104,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const totalPendingPaymentAmount = pendingPayments.reduce((sum, sale) => sum + getInvoiceTotals(sale).balance, 0) + consignmentReceivableCents / 100;
   const overdueDeliveries = pendingDeliveries.filter(s => s.deliveryScheduledDate && s.deliveryScheduledDate < today).length;
   const currentMonth = today.slice(0, 7);
-  const monthSales = [...sales, ...consignmentSales].filter(s => isActiveOrder(s) && s.date.startsWith(currentMonth));
-  const monthRevenue = monthSales.reduce((sum, sale) => sum + sale.totalRevenue, 0);
+  const { records: monthSales, totalCents: monthRevenueCents } = recordedSalesReport([...sales, ...consignmentSales], currentMonth);
+  const monthRevenue = money(monthRevenueCents);
   const monthProfit = monthSales.reduce((sum, sale) => sum + getSaleFinancials(sale, products).ownerEarnings, 0);
   const monthMargin = monthRevenue > 0 ? monthProfit / monthRevenue * 100 : 0;
   const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date());
@@ -190,10 +191,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>}
 
       <section aria-label="Resumo financeiro" className="grid gap-3 sm:grid-cols-3">
-        <button type="button" onClick={() => onNavigate('reports')} className="rounded-2xl border border-[#e5dad1] bg-white px-5 py-4 text-left transition-colors hover:border-[#c98a72]">
-          <span className="block text-xs font-semibold text-[#74675f]">{consignmentSales.length ? 'Vendas e pedidos' : 'Pedidos'} de {monthLabel}</span>
+        <button id="btn-home-month-sales" type="button" onClick={() => onNavigate('reports')} className="rounded-2xl border border-[#e5dad1] bg-white px-5 py-4 text-left transition-colors hover:border-[#c98a72]">
+          <span className="block text-xs font-semibold text-[#74675f]">Vendas de {monthLabel}</span>
           <strong className="mt-1 block text-2xl font-bold tracking-tight text-[#352f2b]">{formatCurrency(monthRevenue)}</strong>
-          <span className="mt-1 block text-xs text-[#74675f]">{consignmentSales.length ? 'Pedidos e vendas consignadas confirmadas' : 'Valor contratado no mês'}</span>
+          <span className="mt-1 block text-xs text-[#74675f]">Ver os lançamentos que somam este valor</span>
         </button>
         <button type="button" onClick={() => onNavigate('reports')} className="rounded-2xl border border-[#dfc5b8] bg-[#f3e4da] px-5 py-4 text-left transition-colors hover:border-[#b96f55]">
           <span className="block text-xs font-semibold text-[#80503c]">Quanto fica para você · estimado</span>
