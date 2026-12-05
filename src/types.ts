@@ -218,6 +218,9 @@ export interface Purchase {
   paymentPlan?: PurchasePayment;
   cancelledAt?: string;
   stockApplied?: boolean;
+  awaitingReceipt?: boolean;
+  expectedDeliveryDate?: string;
+  receivedDate?: string;
   id: string;
   date: string; // YYYY-MM-DD
   supplierId?: string;

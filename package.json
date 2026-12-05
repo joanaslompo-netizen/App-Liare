@@ -33,7 +33,8 @@
     "test:kits": "node --import tsx src/utils/configurableKits.test.ts && node --import tsx scripts/test-configurable-kit-app.tsx",
     "test:promotions": "node --import tsx src/utils/orderLinePromotion.test.ts && node --import tsx scripts/test-order-line-promotion.tsx",
     "test:purchase-drafts": "node --import tsx scripts/test-purchase-draft-app.tsx",
-    "test:order-production-plan": "node --import tsx src/utils/orderProductionPlan.test.ts && node --import tsx scripts/test-order-production-plan.tsx"
+    "test:order-production-plan": "node --import tsx src/utils/orderProductionPlan.test.ts && node --import tsx scripts/test-order-production-plan.tsx",
+    "test:purchase-receiving": "node --import tsx src/utils/purchaseReceiving.test.ts && node --import tsx scripts/test-purchase-receiving-app.tsx"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

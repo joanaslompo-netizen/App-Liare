@@ -40,6 +40,8 @@ interface PurchasesViewProps {
   materials: Material[];
   suppliers: Supplier[];
   onSavePurchase: (purchase: Purchase, updateStock: boolean, payment?: PurchasePayment, edit?: PurchaseEditOptions) => void | boolean | Promise<boolean>;
+  onReceivePurchase?: (purchase: Purchase) => Promise<boolean>;
+  initialPurchaseId?: string | null;
   onDeletePurchase: (id: string) => void;
   onOpenSuppliers?: () => void;
   onQuickSaveMaterial?: (material: Material) => void | boolean | Promise<void | boolean>;
@@ -53,6 +55,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   materials,
   suppliers,
   onSavePurchase,
+  onReceivePurchase,
+  initialPurchaseId,
   onDeletePurchase,
   onOpenSuppliers,
   onQuickSaveMaterial,
@@ -62,7 +66,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(null);
+  const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(() => purchases.find(p => p.id === initialPurchaseId) || null);
+  const currentDetails = purchases.find(p => p.id === viewingPurchase?.id);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState('');
   const [draftError,setDraftError] = useState('');
@@ -295,6 +300,10 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
                         <Building2 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                         {p.supplierName}
                       </span>
+                      {!p.cancelledAt && p.awaitingReceipt && <span className="text-xs text-amber-800">
+                        {p.expectedDeliveryDate && p.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega'}
+                      </span>}
+                      {!p.cancelledAt && p.receivedDate && <span className="text-xs text-green-800">Recebida em {formatDate(p.receivedDate)}</span>}
                     </td>
                     <td className="py-3 px-4 text-stone-500 font-mono text-xs">
                       {p.invoiceNumber || '—'}
@@ -378,12 +387,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
       )}
 
       {/* Purchase Details Modal */}
-      {viewingPurchase && (
+      {currentDetails && (
         <PurchaseDetailsModal
-          purchase={viewingPurchase}
+          key={currentDetails.id}
+          purchase={currentDetails}
           finance={finance}
           onClose={() => setViewingPurchase(null)}
-          onEdit={() => editPurchase(viewingPurchase)}
+          onEdit={() => editPurchase(currentDetails)}
+          onReceive={onReceivePurchase ? async () => {
+            if (await onReceivePurchase(currentDetails)) setNotice('Recebimento registrado. Os materiais entraram no estoque.');
+          } : undefined}
         />
       )}
     </div>
@@ -425,6 +438,8 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   const [invoiceNumber, setInvoiceNumber] = useState(draft?.invoiceNumber ?? (original?.invoiceNumber || ''));
   const [shippingCost, setShippingCost] = useState(draft?.shippingCost ?? String(original?.shippingCost || 0));
   const [notes, setNotes] = useState(draft?.notes ?? (original?.notes || ''));
+  const [awaitingReceipt, setAwaitingReceipt] = useState(draft?.awaitingReceipt ?? original?.awaitingReceipt ?? false);
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(draft?.expectedDeliveryDate ?? original?.expectedDeliveryDate ?? '');
   const [updateStock, setUpdateStock] = useState(draft?.updateStock ?? original?.stockApplied ?? true);
   const [originalStock, setOriginalStock] = useState(original?.stockApplied === undefined ? '' : String(original.stockApplied));
   const [paymentType, setPaymentType] = useState<PurchaseDraft['paymentType']>(draft?.paymentType ?? (original ? original.paymentPlan?.cardId ? 'card' : original.paymentPlan?.paidNow ? 'paid' : 'later' : 'paid'));
@@ -460,7 +475,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   const [newMaterials,setNewMaterials] = useState<Material[]>([]);
   const allMaterials = useMemo(()=>[...materials,...newMaterials.filter(candidate=>!materials.some(m=>m.id===candidate.id))],[materials,newMaterials]);
   const currentDraft = (): PurchaseDraft => ({id:purchaseId,savedAt:new Date().toISOString(),date,supplierId,freeSupplierName,invoiceNumber,shippingCost,notes,
-      updateStock,paymentType,cardId,installments,dueDate,account,items,selectedMatId,qty,pricePaid,quickMaterial});
+      updateStock,awaitingReceipt,expectedDeliveryDate,paymentType,cardId,installments,dueDate,account,items,selectedMatId,qty,pricePaid,quickMaterial});
   const snapshot = (value: PurchaseDraft) => JSON.stringify({...value,savedAt:''});
   const initialSnapshot = useRef<string | null>(null);
   if (initialSnapshot.current === null) initialSnapshot.current = snapshot(currentDraft());
@@ -571,11 +586,13 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
       shippingCost: parsedShipping,
       totalAmount,
       notes: notes.trim() || undefined,
+      awaitingReceipt: awaitingReceipt || (original?.receivedDate ? false : undefined),
+      expectedDeliveryDate: awaitingReceipt ? expectedDeliveryDate || undefined : original?.expectedDeliveryDate,
       createdAt: original?.createdAt || localDateString(),
     };
 
     setBusy(true);
-    try { await onSave(purchase, updateStock, {paidNow: paymentType === 'paid', dueDate, account, ...(paymentType === 'card' ? {cardId} : {}), installments: paymentType === 'paid' ? 1 : installments},
+    try { await onSave(purchase, updateStock && !awaitingReceipt, {paidNow: paymentType === 'paid', dueDate, account, ...(paymentType === 'card' ? {cardId} : {}), installments: paymentType === 'paid' ? 1 : installments},
       original ? { operationId, expectedFingerprint: purchaseFingerprint(original), originalStockApplied: originalStock === 'true' } : undefined); }
     catch (failure) { alert(failure instanceof Error ? failure.message : 'Não foi possível salvar a compra.'); }
     finally { setBusy(false); }
@@ -795,7 +812,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                   Conversão para estoque: 1 {selectedMat.packageUnit || selectedMat.unit} = {formatNumber(baseUnitsPerPackage)} {UNIT_SHORT[selectedMat.unit]}.
                   {purchasedBaseQuantity > 0 && (
                     <strong className="text-amber-900 ml-1">
-                      Entrarão +{formatNumber(purchasedBaseQuantity)} {UNIT_SHORT[selectedMat.unit]} no estoque.
+                      {awaitingReceipt ? "Ao receber, entrarão" : "Entrarão"} +{formatNumber(purchasedBaseQuantity)} {UNIT_SHORT[selectedMat.unit]} no estoque.
                     </strong>
                   )}
                 </span>
@@ -884,8 +901,21 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
               <option value="">Selecione</option><option value="true">Sim, já entrou no estoque</option><option value="false">Não entrou no estoque</option>
             </select>
           </label>}
-          {/* Update stock automatically checkbox */}
-          <div className="flex items-center gap-2 pt-1">
+          {(!original || awaitingReceipt) && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            {original ? <p className="text-sm font-semibold text-amber-900">Aguardando entrega</p> :
+              <label className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                <input type="checkbox" checked={awaitingReceipt} onChange={event => setAwaitingReceipt(event.target.checked)} />
+                Deixar aguardando entrega
+              </label>}
+            {awaitingReceipt && <>
+              <label className="block text-sm">Previsão de entrega (opcional)
+                <input type="date" aria-label="Previsão de entrega" value={expectedDeliveryDate} onChange={event => setExpectedDeliveryDate(event.target.value)}
+                  className="mt-1 w-full rounded-lg border bg-white p-2" />
+              </label>
+              <p className="text-xs text-amber-900">A compra fica registrada no financeiro. Os materiais só entram no estoque quando você confirmar que chegaram.</p>
+            </>}
+          </div>}
+          {!awaitingReceipt && <div className="flex items-center gap-2 pt-1">
             <input
               id="chk-update-stock"
               type="checkbox"
@@ -896,7 +926,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
             <label htmlFor="chk-update-stock" className="text-xs font-medium text-stone-700 cursor-pointer">
               {original ? 'Considerar esta compra no estoque (ajustar apenas a diferença)' : 'Somar automaticamente as quantidades compradas ao estoque atual dos materiais'}
             </label>
-          </div>
+          </div>}
 
           {paymentState?.legacy ? <p className="rounded-xl border bg-stone-50 p-4 text-sm">Esta compra antiga não possui um plano de pagamento registrado. A edição atualiza a compra e o estoque; não cria pagamentos ou parcelas.</p> : <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
             {paymentState?.locked && <p className="text-sm text-stone-600">Os pagamentos já registrados serão mantidos. Uma diferença no total ajusta o saldo a pagar.</p>}
@@ -907,7 +937,7 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
               {paymentType === 'card' && <label className="block text-sm">Cartão<select required aria-label="Cartão da compra" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={cardId} onChange={event=>setCardId(event.target.value)}><option value="">Selecione o cartão</option>{finance.cards?.map(card=><option key={card.id} value={card.id}>{card.name}</option>)}</select>{!finance.cards?.length && <span className="mt-1 block text-xs text-stone-500">Cadastre em Financeiro → Contas e cartões.</span>}</label>}
               <div className="grid grid-cols-2 gap-3"><label className="text-sm">Número de parcelas<input aria-label="Número de parcelas" required type="number" min="1" max="36" step="1" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={installments || ''} onChange={event=>setInstallments(Number(event.target.value))}/></label><label className="text-sm">Primeiro vencimento<input aria-label="Primeiro vencimento" required type="date" className="mt-1 w-full rounded-xl border bg-white p-2.5 text-base" value={dueDate} onChange={event=>setDueDate(event.target.value)}/></label></div>
               {!paymentState?.locked && totalAmount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) && Number.isInteger(installments) && installments >= 1 && installments <= 36 && <details className="rounded-xl border bg-white p-3" open><summary className="cursor-pointer text-sm font-medium">{installments === 1 ? 'Pagamento à vista no vencimento' : `${installments} parcelas · total ${formatCurrency(totalAmount)}`}</summary><div className="mt-2 space-y-1">{allocateCents(cents(totalAmount), Array(installments).fill(1)).map((value,index)=><div key={index} className="flex justify-between text-sm"><span>{index+1}/{installments} · {formatDate(index === 0 ? dueDate : monthlyDueDate(dueDate,index,paymentType === 'card' ? selectedCard?.dueDay : undefined))}</span><strong>{formatCurrency(money(value))}</strong></div>)}</div></details>}
-              <p className="text-xs text-stone-500">A compra entra no estoque uma vez. {paymentType === 'card' ? 'As parcelas entram nas faturas; a conta bancária só muda ao registrar o pagamento.' : 'As parcelas ficam em A pagar até você registrar os pagamentos.'}</p>
+              <p className="text-xs text-stone-500">{paymentType === 'card' ? 'As parcelas entram nas faturas; a conta bancária só muda ao registrar o pagamento.' : 'As parcelas ficam em A pagar até você registrar os pagamentos.'}</p>
             </>}
             </fieldset>
             <p className="text-xs text-stone-500">Custo da última compra usado na receita; custo médio mantido para o estoque.</p>
@@ -957,12 +987,20 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
 };
 
 // Details Modal
-const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData; onClose: () => void; onEdit: () => void }> = ({
+const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData; onClose: () => void; onEdit: () => void; onReceive?: () => Promise<void> }> = ({
   purchase,
   finance,
   onClose,
   onEdit,
+  onReceive,
 }) => {
+  const [receiving, setReceiving] = useState(false);
+  const pending = !purchase.cancelledAt && purchase.awaitingReceipt && !purchase.stockApplied;
+  const receive = async () => {
+    if (!onReceive || receiving || !confirm('A compra chegou completa? Confirmar adiciona os materiais ao estoque.')) return;
+    setReceiving(true);
+    try { await onReceive(); } finally { setReceiving(false); }
+  };
   return (
     <ModalFrame onClose={onClose} className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-lg overflow-hidden">
@@ -1027,6 +1065,11 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
             <span className="text-lg font-black text-stone-900">{formatCurrency(purchase.totalAmount)}</span>
           </div>
 
+          {pending && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            {purchase.expectedDeliveryDate && purchase.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega'}
+            {purchase.expectedDeliveryDate ? ` · Previsão: ${formatDate(purchase.expectedDeliveryDate)}` : ' · Sem previsão'}
+          </p>}
+          {!purchase.cancelledAt && purchase.receivedDate && <p className="text-sm font-semibold text-green-800">Recebida em {formatDate(purchase.receivedDate)}</p>}
           {purchase.paymentPlan && <p className="rounded-xl border bg-stone-50 p-3 text-sm">{purchase.paymentPlan.cardId ? `Cartão ${finance.cards?.find(card=>card.id===purchase.paymentPlan?.cardId)?.name || 'cadastrado'}` : purchase.paymentPlan.paidNow ? `Pago pela conta ${accountName(finance,purchase.paymentPlan.account)}` : 'A pagar'} · {purchase.paymentPlan.installments || 1} parcela(s){!purchase.paymentPlan.paidNow && ` · Primeiro vencimento: ${formatDate(purchase.paymentPlan.dueDate)}`}</p>}
           {purchase.notes && (
             <div className="text-stone-600">
@@ -1036,7 +1079,11 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
           )}
         </div>
 
-        <div className="px-6 py-3 bg-stone-50 border-t border-stone-200 text-right">
+        <div className="flex flex-wrap justify-end gap-2 px-6 py-3 bg-stone-50 border-t border-stone-200">
+          {pending && onReceive && <button type="button" disabled={receiving} onClick={() => void receive()}
+            className="rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">
+            {receiving ? 'Registrando…' : 'Registrar recebimento'}
+          </button>}
           {!purchase.cancelledAt && <button type="button" onClick={onEdit} className="mr-2 rounded-lg border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-800">Editar compra</button>}
           <button
             onClick={onClose}
