@@ -36,7 +36,9 @@ await chooseModel('VELA teste','Vela teste');await fill('Quantidade para adicion
 await chooseModel('vela teste','Vela teste');assert(document.body.textContent?.includes('Este produto já está no envio'));
 assert.equal(([...document.querySelectorAll('button')].find(button=>button.textContent==='Adicionar ao envio') as HTMLButtonElement).disabled,true);await click('Limpar seleção');await click('Confirmar envio');
 assert.equal(saved().products.find((product:any)=>product.id==='p').currentStock,10);assert.equal(saved().sales.length,0);assert.equal(saved().finance.entries.length,0);
-await click('Conferir período');await fill('Restaram no local · Vela teste','6');await fill('Voltaram ao ateliê · Vela teste','1');
+await click('Retirar produtos');await chooseWithdrawal('vela','Vela teste');await fill('Quantidade para retirar','1');await click('Adicionar à retirada');await click('Confirmar retirada');
+await click('Conferir período');await fill('Vendidas','3');
+assert(document.querySelector('[aria-label="Conferência do período consignado"]')?.textContent?.includes('Restam no local: 6 un.'));
 assert(document.querySelector('[aria-label="Prévia do acerto"]')?.textContent?.includes('60,00'));
 assert.equal((([...document.querySelectorAll('button')].find(element=>element.textContent==='Confirmar conferência')) as HTMLButtonElement).disabled,true);
 await act(async()=>{const checkbox=[...document.querySelectorAll('label')].find(label=>label.textContent?.includes('Conferi as quantidades'))!.querySelector('input')!;checkbox.click();});
@@ -82,6 +84,32 @@ await click('Retirar produtos');await act(async()=>(document.querySelector('#con
 data=saved();assert.equal(data.products.find((product:any)=>product.id==='p').currentStock,17);assert.deepEqual(consignmentStock(data.stockMovements,locationId),[]);
 assert.equal(([...document.querySelectorAll('button')].find(button=>button.textContent==='Retirar produtos') as HTMLButtonElement).disabled,true);assert.equal(JSON.stringify({finance:data.finance,sales:data.sales}),financialBeforeWithdrawal);
 assert.equal(consignmentStock(data.stockMovements,'other')[0].quantity,5);assert.equal(data.products.find((product:any)=>product.id==='other-only').currentStock,9);
+// A product whose recorded count was zero can be corrected without generating sales.
+const beforeAdjust=JSON.stringify({finance:data.finance,sales:data.sales});
+await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');await fill('Motivo do ajuste','Contagem digitada errado');
+await click('Salvar ajuste');data=saved();
+assert.equal(JSON.stringify({finance:data.finance,sales:data.sales}),beforeAdjust);
+assert.equal(consignmentStock(data.stockMovements,locationId)[0].quantity,3);
+await click('Conferir período');await fill('Descartadas','3');
+assert(document.querySelector('[aria-label="Conferência do período consignado"]')?.textContent?.includes('Restam no local: 0 un.'));
+assert(document.querySelector('[aria-label="Prévia do acerto"]')?.textContent?.includes('0,00'));
+await act(async()=>[...document.querySelectorAll('label')].find(label=>label.textContent?.includes('Conferi as quantidades'))!.querySelector('input')!.click());
+await click('Confirmar conferência');data=saved();
+assert.equal(JSON.stringify({finance:data.finance,sales:data.sales}),beforeAdjust);
+assert.equal(consignmentStock(data.stockMovements,locationId).length,0);
+assert.equal(data.stockMovements.findLast((move:any)=>move.consignment?.kind==='loss').quantity,-3);
+// Seed another local count, classify it as a sale, then correct it from the retained acerto.
+await click('Ajustar estoque');await fill('Produto do ajuste','p');await fill('Saldo real no local','3');await fill('Motivo do ajuste','Saldo do lote confirmado');
+await click('Salvar ajuste');await click('Conferir período');await fill('Vendidas','3');
+await act(async()=>[...document.querySelectorAll('label')].find(label=>label.textContent?.includes('Conferi as quantidades'))!.querySelector('input')!.click());
+await click('Confirmar conferência');data=saved();
+const badSale=data.sales[0].id, beforeCorrection=JSON.stringify(data.finance);
+await click('Corrigir venda registrada por engano');await fill('Produto vendido por engano','p');await fill('Classificar como','loss');
+await fill('Motivo da correção','Lote ruim');await click('Confirmar correção');
+data=saved();assert.equal(data.sales.find((sale:any)=>sale.id===badSale).commercialStatus,'cancelled');
+assert.equal(data.stockMovements.findLast((move:any)=>move.consignment?.kind==='loss').quantity,-3);
+assert.equal(consignmentStock(data.stockMovements,locationId).length,0);
+assert.equal(JSON.stringify(data.finance),beforeCorrection);
 assert.deepEqual(alerts,[]);
 await act(async()=>root.unmount());
 console.log('App: busca modelo/aroma, cadastro/envio/conferência/repasse; retirada parcial e total, limites, cancelamento, retorno de cada aroma, persistência, histórico e financeiro preservado passaram.');
