@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CloudQuotaGuard, CloudQuotaPausedError, nextQuotaResetAt } from './cloudQuotaGuard';
+import { CloudQuotaGuard, CloudQuotaPausedError, CloudReadBudgetPausedError, nextQuotaResetAt } from './cloudQuotaGuard';
 const values = new Map<string, string>();
 const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
 let now = Date.parse('2026-10-22T17:00:00Z');
@@ -21,3 +21,21 @@ assert.equal(values.size, 0, 'Quota renewal releases access automatically');
 first.record('owner', { code: 'unavailable' }, 'write');
 first.assertAllowed('owner', 'write');
 console.log('PASS quota pause: shared across tabs/reloads, scoped by user and operation, DST-aware expiry and no pause for transient errors.');
+
+const start = now;
+const primary = new CloudQuotaGuard(storage, () => now);
+const otherTab = new CloudQuotaGuard(storage, () => now);
+for (let i = 0; i < 150; i++) primary.reserveRead('budget-owner', 20);
+for (let i = 0; i < 150; i++) otherTab.reserveRead('budget-owner', 20);
+assert.throws(() => primary.reserveRead('budget-owner', 1), CloudReadBudgetPausedError);
+assert.throws(() => otherTab.reserveRead('budget-owner', 1), CloudReadBudgetPausedError);
+assert.throws(() => new CloudQuotaGuard(storage, () => now).reserveRead('budget-owner', 1), CloudReadBudgetPausedError);
+assert.equal(primary.retryAt('budget-owner'), start + 3600_000);
+otherTab.reserveRead('separate-owner', 1);
+now = start + 3600_001;
+otherTab.reserveRead('budget-owner', 1);
+assert.equal(otherTab.retryAt('budget-owner'), null);
+otherTab.record('budget-owner', { code: 'resource-exhausted', message: 'Free daily read units per project' }, 'read');
+assert.throws(() => otherTab.reserveRead('budget-owner', 1), (error: unknown) =>
+  error instanceof CloudQuotaPausedError && !(error instanceof CloudReadBudgetPausedError));
+console.log('PASS repeated batches share a read budget across tabs, stop before the next request, then recover without touching local data.');

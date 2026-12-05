@@ -2,7 +2,7 @@ import { stockReservations } from './utils/configurableKits';
 import { applyProductionStageAdvances, type ProductionStageAdvance } from './utils/productionFlow';
 import { planAutomaticConsumption, automaticStockMovements, validateAutomaticManufacturing } from './utils/automaticManufacturing';
 import {syncFailureKind,retryDelay} from './services/syncRetryPolicy';
-import { cloudQuotaGuard } from './services/cloudQuotaGuard';
+import { cloudQuotaGuard, CloudReadBudgetPausedError } from './services/cloudQuotaGuard';
 import { ModalFrame } from './components/ModalFrame';
 import {canonicalJSON} from './services/workspaceRecordStore';
 import { workspaceStorage as localStorage } from './utils/workspaceStorage';
@@ -436,7 +436,7 @@ export default function App() {
       syncBlockedRef.current=delay===null;
       syncAgainRef.current=delay!==null;
       if(delay!==null)nextDelay=delay;
-      if(kind==='quota')setSyncNotification({message:'A cota diária do banco foi atingida. Os envios automáticos foram pausados; confira o salvamento neste aparelho ou exporte um backup nas Configurações.',type:'error'});
+      if(kind==='quota')setSyncNotification({message:error instanceof CloudReadBudgetPausedError ? error.message : 'A cota da nuvem foi atingida. Os envios automáticos foram pausados; confira o salvamento neste aparelho ou exporte um backup nas Configurações.',type:'error'});
     } finally {
       syncInFlightRef.current = false;
       if (syncAgainRef.current && !syncBlockedRef.current) {

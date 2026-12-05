@@ -17,12 +17,15 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
   const queued=new Map<string,Request>();
   let scheduled=false;
   const remember=(id:string,data:any)=>{
-    if(cache.size>=2000)cache.clear();
+    if(!cache.has(id) && cache.size>=2000) {
+      const oldest=cache.keys().next();
+      if(!oldest.done)cache.delete(oldest.value);
+    }
     cache.set(id,data);
   };
   const byId=(ids:string[])=>query(records(),where(documentId(),'in',ids));
-  const fromServer=async(operation:()=>Promise<any>)=>{
-    cloudQuotaGuard.assertAllowed(uid,'read');
+  const fromServer=async(units:number,operation:()=>Promise<any>)=>{
+    cloudQuotaGuard.reserveRead(uid,units);
     try{return await operation();}catch(error){cloudQuotaGuard.record(uid,error,'read');throw error;}
   };
   const readBatch=async(entries:[string,Request][])=>{
@@ -41,10 +44,10 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
       } catch { /* cache unavailable; use the authoritative server */ }
       const missing=ids.filter(id=>!found.has(id));
       if(missing.length===1){
-        const snap=await fromServer(()=>getDocFromServer(ref(missing[0])));
+        const snap=await fromServer(1,()=>getDocFromServer(ref(missing[0])));
         if(snap.exists())found.set(missing[0],snap.data());
       }else if(missing.length>1){
-        const snap=await fromServer(()=>getDocsFromServer(byId(missing)));
+        const snap=await fromServer(missing.length,()=>getDocsFromServer(byId(missing)));
         for(const item of snap.docs)found.set(item.id,item.data());
       }
       for(const [id,request] of entries){
@@ -77,7 +80,7 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
     }
     // Heads and the legacy guard always read directly from the server.
     // Transactions keep their existing revision and ordered read semantics.
-    const snap=await fromServer(()=>transaction?transaction.get(ref(id)):getDocFromServer(ref(id)));
+    const snap=await fromServer(1,()=>transaction?transaction.get(ref(id)):getDocFromServer(ref(id)));
     if(!snap.exists())return null;
     const data=snap.data();if(immutable(id))remember(id,data);
     return {data};
