@@ -24,6 +24,7 @@ interface CloudSyncModalProps {
   syncStatus: CloudSyncStatus;
   lastSyncedAt: Date | null;
   onLoginGoogle: () => void;
+  companyLogin?: boolean;
   onLogout: () => void;
   onForceSync: () => void;
   onImportFromCloud: () => void;
@@ -46,6 +47,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   syncStatus,
   lastSyncedAt,
   onLoginGoogle,
+  companyLogin = false,
   onLogout,
   onForceSync,
   onImportFromCloud,
@@ -110,7 +112,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     <p className="text-xs text-stone-600 truncate">{user.email}</p>
                     <p className="text-[11px] text-stone-500 mt-0.5 flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      Conta Google vinculada com segurança
+                      {companyLogin ? "Conta da empresa conectada" : "Conta Google vinculada com segurança"}
                     </p>
                   </div>
                 </div>
@@ -119,7 +121,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   type="button"
                   onClick={onLogout}
                   className="px-3 py-1.5 text-xs font-medium text-rose-700 hover:text-rose-900 hover:bg-rose-100/70 rounded-lg border border-rose-200 transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                  title="Sair da conta Google neste aparelho"
+                  title={companyLogin ? "Sair da conta da empresa" : "Sair da conta Google neste aparelho"}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Desconectar</span>
@@ -252,7 +254,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 </div>
 
                 <p className="text-xs text-stone-600 leading-relaxed bg-amber-50/50 p-2.5 rounded-lg border border-amber-200/50">
-                  💡 <strong>Dica de uso:</strong> Basta abrir o link do aplicativo no navegador do celular ou tablet e clicar em <strong>"Entrar com o Google"</strong> com a sua conta (<span className="font-semibold text-stone-900">{user.email}</span>). Qualquer alteração feita em um aparelho atualizará os outros em segundos!
+                  💡 <strong>Dica de uso:</strong> Basta abrir o link do aplicativo no navegador do celular ou tablet e clicar em <strong>{companyLogin ? "Entrar com e-mail e senha" : "Entrar com o Google"}</strong> com a sua conta (<span className="font-semibold text-stone-900">{user.email}</span>). Qualquer alteração feita em um aparelho atualizará os outros em segundos!
                 </p>
               </div>
             </div>
@@ -291,7 +293,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
               </div>
 
               {/* Login Button */}
-              <div className="pt-2">
+              <div className="pt-2" hidden={companyLogin}>
                 <button
                   type="button"
                   id="btn-modal-login-google"

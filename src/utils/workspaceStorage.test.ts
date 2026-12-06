@@ -22,3 +22,12 @@ workspaceStorage.setItem('atelie_workspace_finance_v1', '{bad');
 assert.deepEqual(loadStoredData().materials, []);
 assert.equal(workspaceStorage.getItem('atelie_workspace_invalid_snapshot_v1'), '{bad');
 console.log('Nova base isolada: cache antigo e fila preservados, início vazio, backup e financeiro sem alterações.');
+
+// Company mode never seeds the first cloud connection with the personal cache.
+const { initializeWorkspaceStorage } = await import('./workspaceStorage');
+workspaceStorage.setItem('company_isolation_probe', 'personal');
+await initializeWorkspaceStorage('company-admin-test');
+assert.equal(workspaceStorage.getItem('company_isolation_probe'), null);
+workspaceStorage.setItem('company_isolation_probe', 'company');
+assert.equal(localStorage.getItem('liare:liare_connected_v1:company_isolation_probe'), 'personal');
+assert.equal(localStorage.getItem('liare:liare_connected_v1:empresa:company-admin-test:company_isolation_probe'), 'company');

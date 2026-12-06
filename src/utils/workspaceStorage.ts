@@ -1,7 +1,8 @@
 import { WORKSPACE_ID } from '../config/workspace';
 
 // Old workspaces and Firebase authentication keep their original storage.
-const scopedKey = (key: string) => `liare:${WORKSPACE_ID}:${key}`;
+let deviceScope = WORKSPACE_ID;
+const scopedKey = (key: string) => `liare:${deviceScope}:${key}`;
 const pendingValues = new Map<string, string | null>();
 const failedKeys = new Set<string>();
 const listeners = new Set<() => void>();
@@ -16,11 +17,14 @@ const versions = new Map<string, number>();
 
 // IndexedDB has a separate, larger quota than localStorage. Hydrate before React
 // reads the workspace so an older localStorage snapshot cannot win on restart.
-export async function initializeWorkspaceStorage(): Promise<void> {
+export async function initializeWorkspaceStorage(companyUid?: string): Promise<void> {
+  if (companyUid) {
+    deviceScope = `${WORKSPACE_ID}:empresa:${companyUid}`;
+  }
   if (!globalThis.indexedDB) return;
   try {
     database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(`liare:${WORKSPACE_ID}:cache`, 1);
+      const request = indexedDB.open(`liare:${deviceScope}:cache`, 1);
       request.onupgradeneeded = () => request.result.createObjectStore('values');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);

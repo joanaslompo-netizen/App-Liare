@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import firebaseConfigJson from '../../firebase-applet-config.json';
+import { companyOwnerUid } from '../config/companyLogin';
 
 const firebaseConfig = {
   apiKey: firebaseConfigJson.apiKey,
@@ -20,7 +21,9 @@ const firebaseConfig = {
   appId: firebaseConfigJson.appId,
 };
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const app = companyOwnerUid
+  ? getApps().find(app => app.name === 'liare-company') ?? initializeApp(firebaseConfig, 'liare-company')
+  : getApps().some(app => app.name === '[DEFAULT]') ? getApp() : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

@@ -27,6 +27,7 @@ import {
 } from '../utils/storage';
 
 interface SettingsModalProps {
+  companyLogin?: boolean;
   isOpen: boolean;
   settings: AtelierSettings;
   user: User | null;
@@ -39,6 +40,7 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
+  companyLogin = false,
   isOpen,
   settings,
   user,
@@ -252,7 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center gap-2">
                 <Cloud className="w-4 h-4 text-amber-400" />
                 <h4 className="font-bold text-white uppercase tracking-wider text-[11px]">
-                  Sincronização Nuvem (Google)
+                  {companyLogin ? "Sincronização na nuvem" : "Sincronização Nuvem (Google)"}
                 </h4>
               </div>
               {user ? (
@@ -268,7 +270,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="text-[11px] text-stone-300 leading-relaxed">
               {user
-                ? `Seus dados estão vinculados à conta Google (${user.email}) e sincronizam automaticamente entre notebook, celular e tablet.`
+                ? `Seus dados estão vinculados à conta ${companyLogin ? "da empresa" : "Google"} (${user.email}) e sincronizam automaticamente entre notebook, celular e tablet.`
                 : 'Conecte sua conta Google para acessar o sistema no notebook, celular e tablet sem perder nada.'}
             </p>
             <button
@@ -280,7 +282,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
             >
               <Cloud className="w-3.5 h-3.5" />
-              <span>{user ? 'Gerenciar Aparelhos Conectados' : 'Conectar Conta Google Agora'}</span>
+              <span>{user ? 'Gerenciar Aparelhos Conectados' : companyLogin ? 'Acessar conta da empresa' : 'Conectar Conta Google Agora'}</span>
             </button>
           </div>
 

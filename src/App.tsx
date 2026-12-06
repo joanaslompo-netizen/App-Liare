@@ -122,7 +122,7 @@ const storePendingSync = (pending: boolean) => {
   }
 };
 
-export default function App() {
+export default function App({companyLogin = false, companyOwnerUid}: {companyLogin?: boolean; companyOwnerUid?: string} = {}) {
   // Load only this workspace’s device cache; a new cache starts empty.
   const [initialData] = useState(() => loadStoredData());
   const localStorageLimited = useSyncExternalStore(localStorage.subscribe, localStorage.isLimited, () => false);
@@ -456,7 +456,9 @@ export default function App() {
     let disposed = false;
     let authGeneration = 0;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, async (authenticatedUser) => {
+      const currentUser = !companyLogin || (authenticatedUser && authenticatedUser.uid === companyOwnerUid &&
+        authenticatedUser.providerData.some(provider => provider.providerId === 'password')) ? authenticatedUser : null;
       const generation = ++authGeneration;
       const isCurrent = () => !disposed && generation === authGeneration;
       setUser(currentUser);
@@ -521,7 +523,7 @@ export default function App() {
             }, AUTO_SYNC_DELAY_MS);
             setLastSyncedAt(new Date());
             setSyncNotification({
-              message: `Conta Google vinculada com sucesso! Seus dados cadastrados foram salvos com segurança na nuvem.`,
+              message: `Conta conectada com sucesso! Seus dados cadastrados foram salvos com segurança na nuvem.`,
               type: 'success',
             });
           }
@@ -597,7 +599,7 @@ export default function App() {
       unsubscribeAuth();
       if (unsubscribeDoc) unsubscribeDoc();
     };
-  }, [applyWorkspaceData, rememberQuota, cloudRetryGeneration]);
+  }, [applyWorkspaceData, rememberQuota, cloudRetryGeneration, companyLogin, companyOwnerUid]);
 
   // Alterações ficam salvas localmente na hora e entram em uma fila de envio.
   // Agrupa alterações rápidas e envia após quinze segundos sem novas mudanças.
@@ -634,6 +636,7 @@ export default function App() {
 
   // Auth Handlers
   const handleLoginGoogle = async () => {
+    if (companyLogin) return;
     try {
       setSyncStatus('syncing');
       await signInWithPopup(auth, googleProvider);
@@ -650,14 +653,14 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (confirm('Deseja desconectar sua conta Google deste aparelho? Seus dados continuarão salvos com segurança na nuvem.')) {
+    if (confirm(companyLogin ? 'Deseja sair da conta da empresa neste aparelho?' : 'Deseja desconectar sua conta Google deste aparelho? Seus dados continuarão salvos com segurança na nuvem.')) {
       try {
         await firebaseSignOut(auth);
         setUser(null);
         setSyncStatus('offline');
         setIsCloudSyncOpen(false);
         setSyncNotification({
-          message: 'Você se desconectou da conta Google neste aparelho. O aplicativo agora opera no modo local.',
+          message: companyLogin ? 'Você saiu da conta da empresa.' : 'Você se desconectou da conta Google neste aparelho. O aplicativo agora opera no modo local.',
           type: 'info',
         });
       } catch (err: any) {
@@ -2083,6 +2086,7 @@ export default function App() {
       {financeBusy && <div role="status" className="fixed inset-0 z-[80] flex items-center justify-center bg-stone-900/30"><p className="rounded-xl bg-white p-5 font-semibold">Registrando com segurança…</p></div>}
       {/* Settings & Backup Modal */}
       <SettingsModal
+        companyLogin={companyLogin}
         isOpen={isSettingsOpen}
         settings={settings}
         user={user}
@@ -2114,6 +2118,7 @@ export default function App() {
         syncStatus={syncStatus}
         lastSyncedAt={lastSyncedAt}
         onLoginGoogle={handleLoginGoogle}
+        companyLogin={companyLogin}
         onLogout={handleLogout}
         onForceSync={handleForceSync}
         onImportFromCloud={handleImportFromCloud}
