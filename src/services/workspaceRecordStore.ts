@@ -167,19 +167,23 @@ export async function planRecordWrite(uid:string,next:any,current:any,head:Recor
   if(next.userId && next.userId!==uid)throw new Error('A base pertence a outra conta.');
   const oldRefs=new Map((head?.records||[]).map(ref=>[refKey(ref),ref]));
   const oldValues=new Map((current?splitWorkspace(current).values:[]).map(value=>[refKey(value),value.value]));
-  const stagedMigration=!head && !!legacy && split.values.length+2>MAX_ATOMIC_WRITES;
   const legacyDigest=head?.legacyDigest||await digest(legacy);
+  const entries=await mapLimited(split.values,async value=>{
+    const key=refKey(value);
+    return {value,key,hash:await digest(value.value),old:oldRefs.get(key)};
+  });
+  const changedCount=entries.filter(({old,hash})=>old?.digest!==hash).length;
+  const stages=!!(head||legacy) && changedCount+2>MAX_ATOMIC_WRITES;
   const changed:StoreWrite[]=[];
-  const records=await mapLimited(split.values,async value => {
-    const hash=await digest(value.value), old=oldRefs.get(refKey(value));
+  const records=await mapLimited(entries,async ({value,key,hash,old}) => {
     if(old?.digest===hash)return old;
     // Staged IDs can be reused on retry, but cannot collide across competing
     // migrations of the same record with different contents or source backups.
-    const keyHash=(await digest(stagedMigration?[value.section,value.id,hash,legacyDigest]:[value.section,value.id])).slice(0,32);
+    const keyHash=(await digest(stages?[value.section,value.id,hash,legacyDigest,old?.documentId??null]:[value.section,value.id])).slice(0,32);
     const documentId=`r5_${keyHash}_${revision}`;
     const metadata={userId:uid,version:5,storageSchema:5,updatedAt:now,section:value.section,recordId:value.id};
     let payload:any={...metadata,value:value.value},depth=0;
-    const previous=oldValues.get(refKey(value));
+    const previous=oldValues.get(key);
     if(old && (old.depth||0)<MAX_DELTA_DEPTH && previous && value.value && typeof previous==='object' && typeof value.value==='object' && !Array.isArray(previous) && !Array.isArray(value.value)) {
       const changes=Object.fromEntries(Object.entries(value.value).filter(([key,item])=>!Object.hasOwn(previous,key)||canonicalJSON(item)!==canonicalJSON(previous[key])));
       const deletedFields=Object.keys(previous).filter(key=>!Object.hasOwn(value.value,key));
@@ -200,7 +204,7 @@ export async function planRecordWrite(uid:string,next:any,current:any,head:Recor
   // Exactly one complete archive at migration; never rewrite it on normal edits.
   else if(legacy)writes.push({id:ARCHIVE_ID,createOnly:true,data:{...legacy,userId:uid,version:Number(legacy.version||3),updatedAt:legacy.updatedAt||now}});
   writes.push({id:HEAD_ID,data:encodeRecordHead(nextHead)});
-  if(writes.length>MAX_ATOMIC_WRITES && !stagedMigration)throw new Error('Esta operação excede o lote seguro de registros. A base anterior não foi alterada.');
+  if(writes.length>MAX_ATOMIC_WRITES && !stages)throw new Error('Esta operação excede o lote seguro de registros. A base anterior não foi alterada.');
   return {data:{...cleanJSON(next),...header},writes,head:nextHead};
 }
 function migrationBatches(writes:StoreWrite[]):StoreWrite[][] {
@@ -246,7 +250,7 @@ export function createRecordStore(adapter:RecordAdapter,uid:string) {
       const next=await mutator(current);
       const legacy=loaded?.head ? null : current;
       const plan=await planRecordWrite(uid,next,current,loaded?.head||null,legacy,label);
-      if(plan.writes.length>MAX_ATOMIC_WRITES) return {staged:true as const,plan};
+      if(plan.writes.length>MAX_ATOMIC_WRITES) return {staged:true as const,plan,sourceHead:loaded?.head||null};
       // Web transactions require all reads before any write. createOnly checks also
       // make failed/retried migrations incapable of changing preexisting archives.
       await mapLimited(plan.writes.filter(write=>write.createOnly),async write=>{if(await context.get(write.id))throw new Error('Um registro de destino já existe. Nada foi sobrescrito.');});
@@ -254,37 +258,42 @@ export function createRecordStore(adapter:RecordAdapter,uid:string) {
       return {staged:false as const,data:plan.data};
       });
       if(!prepared.staged)return prepared.data;
-      const {plan}=prepared;
+      const {plan,sourceHead}=prepared;
+      const expectedHead=sourceHead?canonicalJSON(sourceHead):null;
+      const checkHead=async(context:ReadContext)=>{
+        const doc=await context.get(HEAD_ID);
+        const actual=doc?canonicalJSON(decodeRecordHead(doc.data,uid)):null;
+        if(actual!==expectedHead)throw new MigrationSupersededError();
+      };
+      const translateConflict=async(error:unknown):Promise<never>=>{
+        if(error instanceof MigrationSupersededError){
+          const latest=await load(adapter);
+          if(latest)throw new WorkspaceRevisionError(latest.data,expectedRevision??-1);
+        }
+        throw error;
+      };
       // The manifest is the only reader entry point. Stage immutable documents
       // first, keeping the old backup active until the final atomic transaction.
-      for(const batch of migrationBatches(plan.writes.filter(write=>write.id!==HEAD_ID&&write.id!==ARCHIVE_ID))){
+      for(const batch of migrationBatches(plan.writes.filter(write=>recordIdPattern.test(write.id)))){
         await adapter.transaction(async context=>{
-          if(await context.get(HEAD_ID))throw new MigrationSupersededError();
+          await checkHead(context);
           const existing=await mapLimited(batch,write=>context.get(write.id));
           for(const [i,write] of batch.entries()){
             const known=existing[i]?.data;
             if(!known)context.set(write);
             else if(recordWithoutTimestamp(known)!==recordWithoutTimestamp(write.data))throw new Error('Registro de migração divergente. A base anterior não foi alterada.');
           }
-        }).catch(async error=>{
-          if(error instanceof MigrationSupersededError){
-            const latest=await load(adapter);
-            if(latest?.head)throw new WorkspaceRevisionError(latest.data,expectedRevision??-1);
-          }
-          throw error;
-        });
+        }).catch(translateConflict);
       }
       return adapter.transaction(async context=>{
-        if(await context.get(HEAD_ID)){
-          const latest=await load(context);
-          throw new WorkspaceRevisionError(latest?.data,expectedRevision??-1);
-        }
+        await checkHead(context);
         const legacy=await context.get(LEGACY_ID);
-        if(!legacy || await digest(legacy.data)!==plan.head!.legacyDigest)throw new LegacyWorkspaceChangedError();
-        if(await context.get(ARCHIVE_ID))throw new Error('O backup de migração já existe. Nada foi sobrescrito.');
-        for(const write of plan.writes)if(write.id===ARCHIVE_ID||write.id===HEAD_ID)context.set(write);
+        if(await digest(legacy?.data??null)!==plan.head!.legacyDigest)throw new LegacyWorkspaceChangedError();
+        const activate=plan.writes.filter(write=>!recordIdPattern.test(write.id));
+        if(activate.some(write=>write.id===ARCHIVE_ID) && await context.get(ARCHIVE_ID))throw new Error('O backup de migração já existe. Nada foi sobrescrito.');
+        for(const write of activate)context.set(write);
         return plan.data;
-      });
+      }).catch(translateConflict);
     },
   };
 }

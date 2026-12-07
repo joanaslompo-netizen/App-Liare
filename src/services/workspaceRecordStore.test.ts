@@ -80,6 +80,54 @@ assert(!staged.batches.slice(2).flat().some(w=>firstIds.has(w.id)),'retry does n
 assert.deepEqual((await stagedStore.read())!.data.materials,local.materials);
 assert.deepEqual((await stagedStore.previous())!.data,large);
 assert.deepEqual(staged.docs.get(LEGACY_ID),large);
+const beforeBulk=(await stagedStore.read())!.data;
+const currentManifest=canonicalJSON(staged.docs.get(HEAD_ID));
+const oldArchive=canonicalJSON(staged.docs.get(ARCHIVE_ID));
+const bulkEdit={...beforeBulk,materials:beforeBulk.materials.map((m:any)=>({...m,unitCost:m.unitCost+1}))};
+const paused=new InterruptedMigrationAdapter();
+paused.docs=new Map([...staged.docs].map(([k,v])=>[k,structuredClone(v)]));
+const pausedStore=createRecordStore(paused,'owner');
+await assert.rejects(pausedStore.mutate(()=>bulkEdit,beforeBulk.revision),/Quota/);
+assert.equal(canonicalJSON(paused.docs.get(HEAD_ID)),currentManifest);
+paused.interrupt=false;
+await pausedStore.mutate(x=>({...x,materials:x.materials.map((m:any,i:number)=>i===0?bulkEdit.materials[0]:m)}),beforeBulk.revision);
+assert.equal(paused.batches.at(-1)!.length,3,'a normal edit works after an interrupted bulk upload at the same revision');
+const beforeBulkBatch=staged.batches.length;
+const bulk=await stagedStore.mutate(()=>bulkEdit,beforeBulk.revision);
+const bulkBatches=staged.batches.slice(beforeBulkBatch);
+assert.equal(bulkBatches.slice(0,-1).flat().length,620,'only changed records are staged for an already converted backup');
+assert(bulkBatches.slice(0,-1).every(batch=>batch.length<=64 && batch.every(w=>/^r5_/.test(w.id))));
+assert.deepEqual(bulkBatches.at(-1)!.map(w=>w.id),[PREVIOUS_HEAD_ID,HEAD_ID]);
+assert.equal(canonicalJSON(staged.docs.get(PREVIOUS_HEAD_ID)),currentManifest);
+assert.equal(canonicalJSON(staged.docs.get(ARCHIVE_ID)),oldArchive);
+assert.deepEqual((await stagedStore.read())!.data.materials,bulkEdit.materials);
+assert.deepEqual((await stagedStore.previous())!.data,beforeBulk);
+await stagedStore.mutate(x=>({...x,materials:x.materials.map((m:any,i:number)=>i===0?{...m,unitCost:9}:m)}),bulk.revision);
+assert.equal(staged.batches.at(-1)!.length,3,'ordinary edits still write just one record plus two indexes');
+
+class ConcurrentEditAdapter extends MemoryAdapter {
+  concurrentEdit?:()=>Promise<unknown>;
+  override async transaction<T>(operation:any):Promise<T>{
+    const initialCount=this.batches.length;
+    const result=await super.transaction<T>(operation);
+    const batch=this.batches.at(-1);
+    if(this.concurrentEdit && this.batches.length>initialCount && batch?.every(w=>/^r5_/.test(w.id))){
+      const edit=this.concurrentEdit;
+      this.concurrentEdit=undefined;
+      await edit();
+    }
+    return result;
+  }
+}
+const competing=new ConcurrentEditAdapter();
+competing.docs=new Map([...staged.docs].map(([k,v])=>[k,structuredClone(v)]));
+const competingStore=createRecordStore(competing,'owner');
+const source=(await competingStore.read())!.data;
+competing.concurrentEdit=()=>competingStore.mutate(x=>({...x,settings:{...x.settings,concurrent:true}}),source.revision);
+await assert.rejects(competingStore.mutate(x=>({...x,materials:bulkEdit.materials.map(m=>({...m,unitCost:7}))}),source.revision),WorkspaceRevisionError);
+const winner=(await competingStore.read())!.data;
+assert.equal(winner.settings.concurrent,true);
+assert.deepEqual(winner.materials,source.materials,'partial staged records never replace a concurrent commit');
 const superseded=new InterruptedMigrationAdapter();
 superseded.interrupt=false;
 superseded.rewriteLegacy=true;
