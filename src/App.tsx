@@ -465,7 +465,12 @@ export default function App() {
       syncBlockedRef.current=false;syncRetryAttemptRef.current=0;
       if (currentUser) {
         const until = cloudQuotaGuard.retryAt(currentUser.uid);
-        if (until) { syncBlockedRef.current = true; setQuotaRetryAt(until); }
+        if (until) {
+          syncBlockedRef.current = true;
+          setQuotaRetryAt(until);
+          setSyncStatus('error');
+          return;
+        }
         setSyncStatus('syncing');
         // Display identity comes from Firebase Auth; opening the app does not
         // rewrite a Firestore profile or start the SDK's separate write queue.
@@ -530,6 +535,8 @@ export default function App() {
           console.warn('Erro ao carregar dados do usuário na nuvem:', err);
           rememberQuota(currentUser.uid, err, 'read');
           setSyncStatus('error');
+          // Never start a second retrieval via live listeners after a failed opening.
+          if (syncFailureKind(err) !== 'transient') return;
         }
 
         // Subscribe to real-time changes across devices (Notebook <-> Phone <-> Tablet)

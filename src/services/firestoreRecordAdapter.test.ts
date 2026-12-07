@@ -10,6 +10,8 @@ const reads: string[] = [];
 const serverBatches: string[][] = [];
 const diskBatches: string[][] = [];
 let transactionCalls = 0;
+let activeImmutableReads = 0;
+let peakImmutableReads = 0;
 let transactionFailure: { code: string; message: string } | null = null;
 const snapshot = (data: any) => ({ exists: () => data !== undefined, data: () => data });
 const firestore = {
@@ -29,7 +31,7 @@ const firestore = {
   },
   getDocsFromServer: async (ids: string[]) => {
     serverBatches.push(ids);
-    return {docs: ids.filter(id=>server.has(id)).map(id=>{disk.set(id,server.get(id));return {id,data:()=>server.get(id)};})};
+    throw new Error('Não execute consultas de coleção no servidor para carregar registros imutáveis.');
   },
   getDocFromCache: async (id: string) => {
     if (!disk.has(id)) throw Error('Cache miss');
@@ -37,7 +39,11 @@ const firestore = {
   },
   getDocFromServer: async (id: string) => {
     reads.push(id);
-    await Promise.resolve();
+    if (/^r[45]_/.test(id)) {
+      peakImmutableReads = Math.max(peakImmutableReads, ++activeImmutableReads);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      activeImmutableReads--;
+    } else await Promise.resolve();
     if (server.has(id)) disk.set(id, server.get(id));
     return snapshot(server.get(id));
   },
@@ -86,9 +92,10 @@ for(const row of plan.writes)server.set(row.id,row.data);
 assert(server.has(HEAD_ID));
 const cold=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
 assert.deepEqual(cold?.data.materials,seed.materials);
-assert.deepEqual(reads,[HEAD_ID,LEGACY_ID]);
-assert.equal(serverBatches.length,6,'48 documentos imutáveis usam seis consultas agrupadas.');
-assert.equal(serverBatches.flat().length,48,'O agrupamento não deixa nenhum documento de fora.');
+assert.deepEqual(reads.slice(0,2),[HEAD_ID,LEGACY_ID]);
+assert.equal(serverBatches.length,0,'Não dispara consulta de coleção no servidor.');
+assert.equal(new Set(reads.slice(2)).size,48,'Cada documento imutável necessário é lido uma vez.');
+assert.equal(peakImmutableReads,4,'As mesmas 48 leituras respeitam o teto de quatro simultâneas.');
 assert.equal(diskBatches.length,6);
 reads.length=0;serverBatches.length=0;diskBatches.length=0;
 const warm=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
@@ -97,10 +104,10 @@ assert.deepEqual(reads,[HEAD_ID,LEGACY_ID]);
 assert.equal(serverBatches.length,0,'O cache local reaproveita os registros em uma nova abertura.');
 assert.equal(diskBatches.length,6,'A leitura local também é agrupada.');
 const ids = cold!.head!.records.map(ref=>ref.documentId);
-disk.delete(ids[1]);disk.delete(ids[2]);serverBatches.length=0;
+disk.delete(ids[1]);disk.delete(ids[2]);serverBatches.length=0;reads.length=0;
 const partial=await createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read();
 assert.deepEqual(partial?.data,cold?.data);
-assert.deepEqual(new Set(serverBatches.flat()),new Set([ids[1],ids[2]]),'Só os documentos que faltam vão à rede.');
+assert.deepEqual(new Set(reads.slice(2)),new Set([ids[1],ids[2]]),'Só os documentos que faltam vão à rede.');
 const cached= disk.get(ids[0]);
 disk.set(ids[0],{...cached,value:{...cached.value,quantity:-999}});
 await assert.rejects(createRecordStore(exports.firestoreRecordAdapter({},'test'),'test').read(),/ausente ou inválido/);
@@ -118,9 +125,9 @@ await assert.rejects(limiter.get(LEGACY_ID), /pausou a sincronização/);
 await assert.rejects(limiter.get(LEGACY_ID), /pausou a sincronização/);
 assert.equal(reads.length - callsBeforeBurst, 1, 'After budget exhaustion, no more requests reach the SDK.');
 const many = exports.firestoreRecordAdapter({}, 'batch-burst');
-cloudQuotaGuard.reserveRead('batch-burst', 5999);
-const callsBeforeBatch = serverBatches.length;
+cloudQuotaGuard.reserveRead('batch-burst', 6000);
+const callsBeforeBatch = reads.length;
 await Promise.all(Array.from({length: 8}, (_, i) =>
   assert.rejects(many.get(`r5_${String(i).padStart(32, '0')}_987`), /pausou a sincronização/)));
-assert.equal(serverBatches.length, callsBeforeBatch, 'A batch needs budget for every requested document, not just one request.');
-console.log('PASS sincronização: 48 registros em 6 consultas na primeira leitura, zero consultas de registros com cache e proteção por checksum preservada. PASS cache: nova visita sem baixar registro conhecido, consulta simultânea única, índices e transações atualizados no servidor, cache ausente recuperável.');
+assert.equal(reads.length, callsBeforeBatch, 'Fila não envia nenhuma leitura se a cota já pausou.');
+console.log('PASS sincronização: 48 registros via leitura pontual com teto de concorrência, zero downloads de registros com cache e proteção por checksum preservada. PASS cache: nova visita sem baixar registro conhecido, consulta simultânea única, índices e transações atualizados no servidor, cache ausente recuperável.');

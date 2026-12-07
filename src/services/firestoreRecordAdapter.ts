@@ -1,6 +1,6 @@
 import {
   collection, doc, documentId, getDocFromCache, getDocFromServer,
-  getDocsFromCache, getDocsFromServer, query, runTransaction, where,
+  getDocsFromCache, query, runTransaction, where,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import {type RecordAdapter,type StoreWrite} from './workspaceRecordStore';
@@ -16,6 +16,22 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
   type Request = { resolve: (value: Entry) => void; reject: (error: unknown) => void };
   const queued=new Map<string,Request>();
   let scheduled=false;
+  // Bound simultaneous server reads across overlapping record batches. Cache
+  // probing still happens in batches and consumes no network quota.
+  const waitingForServer: Array<() => void> = [];
+  const MAX_SERVER_READS = 4;
+  let activeServerReads = 0;
+  const serverPointRead = async (id: string) => {
+    if (activeServerReads < MAX_SERVER_READS) activeServerReads++;
+    else await new Promise<void>(resolve => waitingForServer.push(resolve));
+    try {
+      return await fromServer(1, () => getDocFromServer(ref(id)));
+    } finally {
+      const next = waitingForServer.shift();
+      if (next) next();
+      else activeServerReads--;
+    }
+  };
   const remember=(id:string,data:any)=>{
     if(!cache.has(id) && cache.size>=2000) {
       const oldest=cache.keys().next();
@@ -43,13 +59,13 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
         }
       } catch { /* cache unavailable; use the authoritative server */ }
       const missing=ids.filter(id=>!found.has(id));
-      if(missing.length===1){
-        const snap=await fromServer(1,()=>getDocFromServer(ref(missing[0])));
-        if(snap.exists())found.set(missing[0],snap.data());
-      }else if(missing.length>1){
-        const snap=await fromServer(missing.length,()=>getDocsFromServer(byId(missing)));
-        for(const item of snap.docs)found.set(item.id,item.data());
-      }
+      // Use exact document lookups on the server instead of running a query
+      // on the historical-record collection. This is the pre-Dec-4 read path;
+      // it avoids introducing server-side index scans on a cold cache.
+      await Promise.all(missing.map(async id => {
+        const snap = await serverPointRead(id);
+        if(snap.exists())found.set(id,snap.data());
+      }));
       for(const [id,request] of entries){
         if(!found.has(id)){ request.resolve(null); continue; }
         const data=found.get(id);remember(id,data);request.resolve({data});
@@ -61,7 +77,7 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
   const flush=()=>{
     scheduled=false;
     const batch=[...queued];queued.clear();
-    // Stay below the Firestore disjunction limit even if multiple callers
+    // Stay below the local cache query disjunction limit, even if callers
     // arrive together (current, recovery, or immutable delta parents).
     for(let offset=0;offset<batch.length;offset+=20)void readBatch(batch.slice(offset,offset+20));
   };
