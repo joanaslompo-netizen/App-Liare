@@ -57,6 +57,7 @@ import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
 import { SettingsModal } from './components/SettingsModal';
+import { AtelierManagement } from './components/AtelierManagement';
 import { ExampleSelectorModal } from './components/ExampleSelectorModal';
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { 
@@ -1652,8 +1653,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               className="p-2 rounded-xl text-[#6f655f] hover:text-[#352f2b] hover:bg-[#f4ece6] transition-colors cursor-pointer"
-              title="Configurações do Ateliê"
-              aria-label="Configurações do Ateliê"
+              title="Configurações"
+              aria-label="Configurações"
             >
               <Settings className="w-4.5 h-4.5" />
             </button>
@@ -1908,6 +1909,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
 
 
         {activeTab === 'consignments' && <ConsignmentsView key={consignmentInitialLocation || 'list'} initialLocationId={consignmentInitialLocation} products={products} sales={sales} finance={finance} stockMovements={stockMovements} onAction={handleFinanceAction} />}
+        {activeTab === 'atelier-management' && (
+          <AtelierManagement settings={settings} onSaveSettings={setSettings} allCurrentData={workspaceRef.current}
+            onRestoreAllData={handleRestoreAllData} onOpenExamplePresets={() => setIsExampleSelectorOpen(true)} companyLogin={companyLogin} />
+        )}
         {activeTab === 'discount-codes' && (
           <DiscountCodesView
             codes={settings.discountCodes || []}
@@ -2088,12 +2093,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       <SettingsModal
         companyLogin={companyLogin}
         isOpen={isSettingsOpen}
-        settings={settings}
         user={user}
         onClose={() => setIsSettingsOpen(false)}
-        onSaveSettings={setSettings}
         onRestoreAllData={handleRestoreAllData}
-        onOpenExamplePresets={() => setIsExampleSelectorOpen(true)}
         onOpenCloudSync={() => setIsCloudSyncOpen(true)}
         allCurrentData={{
           materials,

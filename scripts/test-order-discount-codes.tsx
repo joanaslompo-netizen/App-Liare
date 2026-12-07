@@ -107,9 +107,12 @@ const registered = saved().settings.discountCodes!;
 assert.deepEqual(registered[0], originalCode);
 assert.equal(registered.find(code => code.id === reusable.id)?.value, 12.5);
 
-await click('[aria-label="Configurações do Ateliê"]');
+await click('[aria-label="Configurações"]');
 assert(!document.querySelector('.liare-form-dialog')?.textContent?.includes('Códigos de desconto'));
-await button('Salvar Configurações');
+await click('.liare-form-dialog [aria-label="Fechar janela"]');
+await button('Visão geral');
+await click('[aria-label="Dados do ateliê"]');
+await button('Salvar dados do ateliê');
 assert.deepEqual(saved().settings.discountCodes, registered);
 
 await openNewOrder();

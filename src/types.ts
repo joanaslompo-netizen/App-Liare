@@ -567,6 +567,7 @@ export interface AtelierSettings {
 export type NavTab = 
   | 'management'
   | 'discount-codes'
+  | 'atelier-management'
   | 'consignments'
   | 'home' 
   | 'materials' 

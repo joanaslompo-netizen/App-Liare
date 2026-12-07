@@ -78,8 +78,8 @@ async function prepareOrder(name: string) {
 async function mount() { await act(async () => root.render(<App />)); }
 async function remount() { await act(async () => root.unmount()); root = createRoot(document.querySelector('#root')!); await mount(); }
 async function cloudPanel() {
-  await act(async () => (document.querySelector('[aria-label="Configurações do Ateliê"]') as HTMLElement).click());
-  await click('Gerenciar Aparelhos Conectados');
+  await act(async () => (document.querySelector('[aria-label="Configurações"]') as HTMLElement).click());
+  await click('Gerenciar conta e sincronização');
 }
 await mount();
 await act(async () => scenario.errors.forEach(onError => onError(quotaError)));

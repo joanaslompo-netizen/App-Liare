@@ -61,20 +61,21 @@ workspaceStorage.setItem('atelie_workspace_finance_v1', JSON.stringify(fixture))
 const { createRoot } = await import('react-dom/client');
 let root = createRoot(document.querySelector('#root')!);
 const click = async (text: string) => {
-  const button = [...document.querySelectorAll('button')].find(node => node.textContent?.trim() === text);
+  const button = [...document.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') === text || node.textContent?.trim() === text));
   assert(button, `Botão ${text}`);
   await act(async () => button.click());
 };
 await act(async () => root.render(<StrictMode><App /></StrictMode>));
 assert.equal(workspaceStorage.getItem('atelie_cloud_sync_pending_v1'),null,'Uma inicialização sem edição não deve entrar na fila de backup.');
 assert.equal(scenario.reads, 1, 'A busca inicia mesmo com o perfil sem resposta; StrictMode não duplica a inicialização.');
-await act(async () => (document.querySelector('[aria-label="Configurações do Ateliê"]') as HTMLElement).click());
-await click('Gerenciar Aparelhos Conectados');
+await act(async () => (document.querySelector('[aria-label="Configurações"]') as HTMLElement).click());
+await click('Gerenciar conta e sincronização');
 assert(document.body.textContent?.includes('Sincronizando com a nuvem'));
 assert(document.body.textContent?.includes('continuar usando os dados deste aparelho'));
 await click('Fechar');
 assert.equal(document.querySelector('dialog'), null, 'A janela fecha durante uma consulta lenta.');
-await act(async () => (document.querySelector('[aria-label="Configurações do Ateliê"]') as HTMLElement).click());
+await click('Gestão');
+await click('Dados do ateliê');
 const name = [...document.querySelectorAll('input')].find(input => input.value === DEFAULT_SETTINGS.atelierName)!;
 assert(name);
 await act(async () => {

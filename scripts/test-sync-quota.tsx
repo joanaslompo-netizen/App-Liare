@@ -48,7 +48,11 @@ let root = createRoot(document.querySelector('#root')!);
 async function mount() { await act(async () => root.render(<App />)); }
 async function editName(name: string) {
   const before = JSON.parse(localStorage.getItem(snapshotKey)!).settings.atelierName;
-  await act(async () => (document.querySelector('[aria-label="Configurações do Ateliê"]') as HTMLElement).click());
+  const choose = async (label: string) => {
+    const button = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') === label || b.textContent?.trim() === label));
+    assert(button, label); await act(async () => button.click());
+  };
+  if (!document.querySelector('#atelier-atelierName')) { await choose('Gestão'); await choose('Dados do ateliê'); }
   const input = [...document.querySelectorAll('input')].find(input => input.value === before)!;
   assert(input);
   await act(async () => { Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, name); input.dispatchEvent(new dom.window.Event('input', { bubbles: true })); });

@@ -25,7 +25,7 @@ export const InvoiceModal = ({ sale, sales, settings, customers, products, onClo
         <h2 id="invoice-title" className="font-bold text-lg">{sales ? 'Fatura conjunta' : 'Fatura da encomenda'}</h2>
         <button type="button" aria-label="Fechar fatura" onClick={onClose}><X /></button>
       </header>
-      {!settings.pixKey && <p className="px-4 pt-3 text-sm text-amber-800">Cadastre sua chave Pix nas configurações para incluí-la na fatura.</p>}
+      {!settings.pixKey && <p className="px-4 pt-3 text-sm text-amber-800">Cadastre sua chave Pix em Gestão → Dados do ateliê para incluí-la na fatura.</p>}
       <iframe ref={frame} title={invoiceTitle} srcDoc={html} className="liare-modal-body flex-1 min-h-0 w-full border-0" />
       <footer className="shrink-0 p-4 border-t space-y-3">
         {whatsapp.error ? <p role="status" className="text-sm text-amber-800">{whatsapp.error}</p> : <p className="text-sm text-stone-600">WhatsApp do cliente: <strong>{whatsapp.phone}</strong>. A fatura abre como mensagem pronta; você confirma o envio na conversa.</p>}
