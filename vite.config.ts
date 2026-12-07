@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
+    build: { rollupOptions: { input: { app: path.resolve(__dirname, "index.html"), cloudBackup: path.resolve(__dirname, "backup-nuvem.html") } } },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { readOnlyCloudBackup } from '../src/services/readOnlyCloudBackup';
+import { HEAD_ID, LEGACY_ID, planRecordWrite } from '../src/services/workspaceRecordStore';
+
+const uid='old-google-test';
+const ws={materials:[{id:'m'}],products:[{id:'p'}],sales:[{id:'s'}],settings:{atelierName:'Test'}};
+const plan=await planRecordWrite(uid,ws,null,null,null,'Test fixture');
+const rows=new Map(plan.writes.map(d=>[d.id,d.data]));
+const calls:string[]=[];
+const access=async(id:string)=>{calls.push(id);return rows.has(id)?{data:rows.get(id)}:null;};
+const result=await readOnlyCloudBackup(uid,access,()=>true);
+assert.deepEqual(result.sales,ws.sales);
+assert.equal(calls[0],HEAD_ID);assert.equal(calls[1],LEGACY_ID);
+assert.equal(new Set(calls).size,calls.length);
+let accessCount=0;
+await assert.rejects(readOnlyCloudBackup(uid,async()=>{accessCount++;throw Error('quota');},()=>true),/quota/);
+assert.equal(accessCount,1);
+await assert.rejects(readOnlyCloudBackup(uid,async()=>{throw Error('must not access');},()=>false),/sessão/);
+assert.equal(await readOnlyCloudBackup(uid,async()=>null,()=>true),null);
+console.log('PASS exportação atual: valida revisão, reconstitui registros, só lê, para na primeira falha e não busca em conta trocada.');
