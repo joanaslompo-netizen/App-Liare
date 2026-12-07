@@ -334,3 +334,46 @@ await assert.rejects(service.fetchWorkspaceFromCloud('test'));
 assert.equal(serverReadCount,beforePausedRead);
 stopQuota();blocked();
 console.log('PASS cota de leitura: listeners encerrados, reabertura e consultas bloqueadas antes de novas chamadas de banco.');
+
+// A locally cancelled order is historical data, not a second save_order.
+const cancelBase = await service.uploadWorkspaceToCloud('cancel-test', {
+  ...editBase, userId:'cancel-test',
+  finance:{...ledger.emptyFinance(),entries:[ledger.makeEntry('receipt',30,{
+    id:'cancel-test-paid',saleId:'a',customerId:'c',allocatedCents:3000,
+  })]},
+}, 'Web');
+const cancelSyncBase = service.createWorkspaceSyncBase(cancelBase);
+const localCancel = ledger.applyFinanceCommand(cancelBase, {
+  type:'cancel_order',id:'cancel-test-refund',saleId:'a',date:'2026-12-07',destination:'refund',
+});
+localCancel.settings = {...localCancel.settings,atelierName:'Alteração junto do cancelamento'};
+const cancelMerged = service.mergeWorkspaceData(cancelSyncBase, localCancel, cancelBase);
+const canceledOrder = cancelMerged.sales.find((s:any)=>s.id==='a');
+assert.equal(canceledOrder.commercialStatus,'cancelled');
+assert.equal(canceledOrder.cancelledAt,'2026-12-07');
+assert.equal(canceledOrder.items[0].reservedQuantity ?? 0,0);
+assert.equal(cancelMerged.settings.atelierName,'Alteração junto do cancelamento');
+assert.equal(cancelMerged.finance.entries.filter((e:any)=>e.kind==='refund').length,1);
+assert.throws(()=>ledger.applyFinanceCommand(cancelMerged,{type:'save_order',sale:canceledOrder}),/permanecem no histórico/);
+await service.uploadWorkspaceToCloud('cancel-test',cancelMerged,'Web',cancelBase.revision);
+const afterCancel = await service.fetchWorkspaceFromCloud('cancel-test');
+assert.equal(afterCancel.sales.length,2,'Nenhum pedido foi apagado');
+assert.equal(afterCancel.sales.find((s:any)=>s.id==='a').commercialStatus,'cancelled');
+assert.equal(afterCancel.settings.atelierName,'Alteração junto do cancelamento');
+assert.equal(afterCancel.finance.entries.filter((e:any)=>e.kind==='refund').length,1);
+const cancelRetry = service.mergeWorkspaceData(cancelSyncBase,localCancel,afterCancel);
+assert.deepEqual(cancelRetry.finance.entries,afterCancel.finance.entries,'Uma repetição não estorna duas vezes');
+assert.equal(cancelRetry.sales.find((s:any)=>s.id==='a').commercialStatus,'cancelled');
+// Normalizing a historic cancellation while saving unrelated data also must
+// not try to edit the cancelled order or add financial movements.
+const normalizedHistory = structuredClone(afterCancel);
+normalizedHistory.sales.find((s:any)=>s.id==='a').notes = '';
+normalizedHistory.todos = [{id:'local-after-cancel',title:'Alteração pendente'}];
+const historyMerge = service.mergeWorkspaceData(service.createWorkspaceSyncBase(afterCancel),normalizedHistory,afterCancel);
+assert.equal(historyMerge.todos[0].id,'local-after-cancel');
+assert.equal(historyMerge.sales.find((s:any)=>s.id==='a').commercialStatus,'cancelled');
+assert.deepEqual(historyMerge.finance.entries,afterCancel.finance.entries);
+const concurrentReceipt=structuredClone(cancelBase);
+concurrentReceipt.finance.entries.push(ledger.makeEntry('receipt',1,{id:'other-receipt',saleId:'a',customerId:'c',allocatedCents:100}));
+assert.throws(()=>service.mergeWorkspaceData(cancelSyncBase,localCancel,concurrentReceipt),service.OrderSyncConflictError);
+console.log('PASS cancelamento: histórico, estorno único, reservas, nova sincronização e conflito financeiro preservados.');

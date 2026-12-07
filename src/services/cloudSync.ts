@@ -176,7 +176,10 @@ export function mergeWorkspaceData(
     if ((cloud.finance?.entries || []).some(entry => entry.saleId === sale.id && !same(entry, localEntries.get(entry.id)))) {
       throw new OrderSyncConflictError(sale);
     }
-    editedSales.push(sale);
+    // A cancellation already applied locally carries cleared reservations and
+    // its original ledger movements. It is also an immutable history item:
+    // merging it as an ordinary edit replays save_order against a cancelled row.
+    if (sale.commercialStatus !== 'cancelled') editedSales.push(sale);
   }
   let merged: WorkspaceData = {
     ...cloud,
