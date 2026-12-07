@@ -16,6 +16,9 @@ export interface RecordAdapter extends ReadContext {
 type RecordRef = { section: string; id: string; documentId: string; digest: string; depth?: number };
 export type RecordHead = { userId: string; version: 4 | 5; storageSchema: 4 | 5; revision: number; updatedAt: string; lastModifiedBy: string; legacyDigest: string; header: any; sections: string[]; records: RecordRef[] };
 const MAX_DELTA_DEPTH = 4;
+const MAX_ATOMIC_WRITES = 450;
+const MIGRATION_BATCH_RECORDS = 64;
+const MIGRATION_BATCH_BYTES = 3_000_000;
 const recordIdPattern = /^r[45]_[a-f0-9]{32}_[0-9]+$/;
 export class LegacyWorkspaceChangedError extends Error {
   code = 'legacy-workspace-changed';
@@ -164,11 +167,15 @@ export async function planRecordWrite(uid:string,next:any,current:any,head:Recor
   if(next.userId && next.userId!==uid)throw new Error('A base pertence a outra conta.');
   const oldRefs=new Map((head?.records||[]).map(ref=>[refKey(ref),ref]));
   const oldValues=new Map((current?splitWorkspace(current).values:[]).map(value=>[refKey(value),value.value]));
+  const stagedMigration=!head && !!legacy && split.values.length+2>MAX_ATOMIC_WRITES;
+  const legacyDigest=head?.legacyDigest||await digest(legacy);
   const changed:StoreWrite[]=[];
   const records=await mapLimited(split.values,async value => {
     const hash=await digest(value.value), old=oldRefs.get(refKey(value));
     if(old?.digest===hash)return old;
-    const keyHash=(await digest([value.section,value.id])).slice(0,32);
+    // Staged IDs can be reused on retry, but cannot collide across competing
+    // migrations of the same record with different contents or source backups.
+    const keyHash=(await digest(stagedMigration?[value.section,value.id,hash,legacyDigest]:[value.section,value.id])).slice(0,32);
     const documentId=`r5_${keyHash}_${revision}`;
     const metadata={userId:uid,version:5,storageSchema:5,updatedAt:now,section:value.section,recordId:value.id};
     let payload:any={...metadata,value:value.value},depth=0;
@@ -187,14 +194,32 @@ export async function planRecordWrite(uid:string,next:any,current:any,head:Recor
   const businessEqual=head && changed.length===0 && recordOrderFingerprint(records)===recordOrderFingerprint(head.records) && canonicalJSON(split.sections)===canonicalJSON(head.sections) && canonicalJSON({...split.header,revision:0,version:0,updatedAt:'',lastModifiedBy:'',userId:uid})===canonicalJSON({...head.header,revision:0,version:0,updatedAt:'',lastModifiedBy:'',userId:uid});
   if(businessEqual)return {data:current,writes:[] as StoreWrite[],head};
   const header={...split.header,userId:uid,version:3,revision,updatedAt:now,lastModifiedBy:label};
-  const nextHead:RecordHead={userId:uid,version:5,storageSchema:5,revision,updatedAt:now,lastModifiedBy:label,legacyDigest:head?.legacyDigest||await digest(legacy),header,sections:split.sections,records};
+  const nextHead:RecordHead={userId:uid,version:5,storageSchema:5,revision,updatedAt:now,lastModifiedBy:label,legacyDigest,header,sections:split.sections,records};
   const writes:StoreWrite[]=[...changed];
   if(head)writes.push({id:PREVIOUS_HEAD_ID,data:encodeRecordHead(head)});
   // Exactly one complete archive at migration; never rewrite it on normal edits.
   else if(legacy)writes.push({id:ARCHIVE_ID,createOnly:true,data:{...legacy,userId:uid,version:Number(legacy.version||3),updatedAt:legacy.updatedAt||now}});
   writes.push({id:HEAD_ID,data:encodeRecordHead(nextHead)});
-  if(writes.length>450)throw new Error('Esta migração excede o lote seguro de registros. A base anterior não foi alterada.');
+  if(writes.length>MAX_ATOMIC_WRITES && !stagedMigration)throw new Error('Esta operação excede o lote seguro de registros. A base anterior não foi alterada.');
   return {data:{...cleanJSON(next),...header},writes,head:nextHead};
+}
+function migrationBatches(writes:StoreWrite[]):StoreWrite[][] {
+  const batches:StoreWrite[][]=[];
+  const encoder=new TextEncoder();
+  let batch:StoreWrite[]=[],bytes=0;
+  for(const write of writes){
+    const size=encoder.encode(canonicalJSON(write)).length;
+    if(batch.length && (batch.length>=MIGRATION_BATCH_RECORDS || bytes+size>MIGRATION_BATCH_BYTES)){
+      batches.push(batch);batch=[];bytes=0;
+    }
+    batch.push(write);bytes+=size;
+  }
+  if(batch.length)batches.push(batch);
+  return batches;
+}
+function recordWithoutTimestamp(data:any) {
+  const {updatedAt,...contents}=data;
+  return canonicalJSON(contents);
 }
 export function createRecordStore(adapter:RecordAdapter,uid:string) {
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid))throw new Error('Identificador de usuário inválido.');
@@ -212,17 +237,55 @@ export function createRecordStore(adapter:RecordAdapter,uid:string) {
   return {
     read:()=>load(adapter),
     previous:()=>load(adapter,true),
-    mutate:async (mutator:(current:any|null)=>any|Promise<any>,expectedRevision?:number,label='Web') => adapter.transaction(async context => {
+    mutate:async (mutator:(current:any|null)=>any|Promise<any>,expectedRevision?:number,label='Web') => {
+      // The normal path still commits in one transaction, including all
+      // ordinary order and financial operations.
+      const prepared=await adapter.transaction(async context => {
       const loaded=await load(context),current=loaded?.data||null;
       if(current && (expectedRevision===undefined||Number(current.revision||0)!==expectedRevision))throw new WorkspaceRevisionError(current,expectedRevision??-1);
       const next=await mutator(current);
       const legacy=loaded?.head ? null : current;
       const plan=await planRecordWrite(uid,next,current,loaded?.head||null,legacy,label);
+      if(plan.writes.length>MAX_ATOMIC_WRITES) return {staged:true as const,plan};
       // Web transactions require all reads before any write. createOnly checks also
       // make failed/retried migrations incapable of changing preexisting archives.
       await mapLimited(plan.writes.filter(write=>write.createOnly),async write=>{if(await context.get(write.id))throw new Error('Um registro de destino já existe. Nada foi sobrescrito.');});
       for(const write of plan.writes)context.set(write);
-      return plan.data;
-    }),
+      return {staged:false as const,data:plan.data};
+      });
+      if(!prepared.staged)return prepared.data;
+      const {plan}=prepared;
+      // The manifest is the only reader entry point. Stage immutable documents
+      // first, keeping the old backup active until the final atomic transaction.
+      for(const batch of migrationBatches(plan.writes.filter(write=>write.id!==HEAD_ID&&write.id!==ARCHIVE_ID))){
+        await adapter.transaction(async context=>{
+          if(await context.get(HEAD_ID))throw new MigrationSupersededError();
+          const existing=await mapLimited(batch,write=>context.get(write.id));
+          for(const [i,write] of batch.entries()){
+            const known=existing[i]?.data;
+            if(!known)context.set(write);
+            else if(recordWithoutTimestamp(known)!==recordWithoutTimestamp(write.data))throw new Error('Registro de migração divergente. A base anterior não foi alterada.');
+          }
+        }).catch(async error=>{
+          if(error instanceof MigrationSupersededError){
+            const latest=await load(adapter);
+            if(latest?.head)throw new WorkspaceRevisionError(latest.data,expectedRevision??-1);
+          }
+          throw error;
+        });
+      }
+      return adapter.transaction(async context=>{
+        if(await context.get(HEAD_ID)){
+          const latest=await load(context);
+          throw new WorkspaceRevisionError(latest?.data,expectedRevision??-1);
+        }
+        const legacy=await context.get(LEGACY_ID);
+        if(!legacy || await digest(legacy.data)!==plan.head!.legacyDigest)throw new LegacyWorkspaceChangedError();
+        if(await context.get(ARCHIVE_ID))throw new Error('O backup de migração já existe. Nada foi sobrescrito.');
+        for(const write of plan.writes)if(write.id===ARCHIVE_ID||write.id===HEAD_ID)context.set(write);
+        return plan.data;
+      });
+    },
   };
 }
+class MigrationSupersededError extends Error {}
