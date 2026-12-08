@@ -13,5 +13,3 @@ export const retryDelay=(attempt:number)=>attempt>6?null:Math.min(10000*2**Math.
 export const serviceRetryDelay = (kind: ReturnType<typeof syncFailureKind>, attempt: number) =>
   kind === 'quota' ? Math.min(60_000 * 2 ** Math.min(4, Math.max(0, attempt - 1)), 900_000)
     : kind === 'transient' ? retryDelay(attempt) : null;
-export const coalescedSyncDelay = (now: number, nextAutomaticAt: number, editDebounce: number) =>
-  Math.max(editDebounce, nextAutomaticAt - now);

@@ -1,7 +1,7 @@
 import { stockReservations } from './utils/configurableKits';
 import { applyProductionStageAdvances, type ProductionStageAdvance } from './utils/productionFlow';
 import { planAutomaticConsumption, automaticStockMovements, validateAutomaticManufacturing } from './utils/automaticManufacturing';
-import {coalescedSyncDelay,serviceRetryDelay,syncFailureKind} from './services/syncRetryPolicy';
+import {serviceRetryDelay,syncFailureKind} from './services/syncRetryPolicy';
 import { ModalFrame } from './components/ModalFrame';
 import {canonicalJSON} from './services/workspaceRecordStore';
 import { workspaceStorage as localStorage } from './utils/workspaceStorage';
@@ -94,7 +94,7 @@ const withDefaultDiscountCodes = (incoming: AtelierSettings): AtelierSettings =>
 const CLOUD_SYNC_PENDING_KEY = 'atelie_cloud_sync_pending_v1';
 const CLOUD_SYNC_BASE_KEY = 'atelie_cloud_sync_base_v1';
 const CLOUD_SYNC_RECOVERY_KEY = 'atelie_cloud_sync_recovery_v1';
-const AUTO_SYNC_DELAY_MS = 15000;
+const AUTO_SYNC_INTERVAL_MS = 30 * 60 * 1000;
 
 const readStoredCloudBase = (): WorkspaceSyncBase | null => {
   try {
@@ -162,7 +162,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [syncNotification, setSyncNotification] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
   
   const isIncomingCloudSyncRef = useRef(false);
-  const syncTimeoutRef = useRef<any>(null);
+  const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudRevisionRef = useRef<number | undefined>(undefined);
   const cloudWorkspaceRef = useRef<WorkspaceData | null>(null);
   const hasLoadedCloudRef = useRef(false);
@@ -177,22 +177,35 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const syncInFlightRef = useRef(false);
   const syncBlockedRef = useRef(false);
   const syncRetryAttemptRef = useRef(0);
-  const syncAgainRef = useRef(false);
   const performCloudSyncRef = useRef<(showFeedback?: boolean) => Promise<void>>(async () => {});
   const observedWorkspaceRef = useRef<WorkspaceData | null>(null);
   const nextAutomaticAtRef = useRef(0);
-  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reconnectAttemptRef = useRef(0);
-  const retryCloudConnection = useCallback((error: unknown) => {
-    if (reconnectTimerRef.current !== null) return;
-    const delay = serviceRetryDelay(syncFailureKind(error), ++reconnectAttemptRef.current);
-    if (delay === null) return;
-    reconnectTimerRef.current = setTimeout(() => {
-      reconnectTimerRef.current = null;
-      setCloudRetryGeneration(generation => generation + 1);
-    }, delay);
+  const manualAfterConnectRef = useRef(false);
+  const cancelAutomaticSync = useCallback(() => {
+    if (syncTimeoutRef.current !== null) clearTimeout(syncTimeoutRef.current);
+    syncTimeoutRef.current = null;
   }, []);
-  const automaticSyncDelay = () => coalescedSyncDelay(Date.now(), nextAutomaticAtRef.current, AUTO_SYNC_DELAY_MS);
+  const scheduleAutomaticSync = useCallback(() => {
+    if (!hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current || syncTimeoutRef.current !== null) return;
+    // Start a batch at the first change; subsequent edits must not postpone it.
+    const now = Date.now();
+    if (!nextAutomaticAtRef.current) nextAutomaticAtRef.current = now + AUTO_SYNC_INTERVAL_MS;
+    syncTimeoutRef.current = setTimeout(() => {
+      syncTimeoutRef.current = null;
+      if (!hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current) return;
+      if (hasLoadedCloudRef.current) void performCloudSyncRef.current(false);
+      else setCloudRetryGeneration(generation => generation + 1);
+    }, Math.max(0, nextAutomaticAtRef.current - now));
+  }, []);
+  const retryCloudConnection = useCallback((error: unknown) => {
+    hasLoadedCloudRef.current = false;
+    const kind = syncFailureKind(error);
+    if (kind === 'blocked') { syncBlockedRef.current = true; cancelAutomaticSync(); return; }
+    if (!hasLocalChangesRef.current) return;
+    cancelAutomaticSync();
+    nextAutomaticAtRef.current = Date.now() + AUTO_SYNC_INTERVAL_MS;
+    scheduleAutomaticSync();
+  }, [cancelAutomaticSync, scheduleAutomaticSync]);
 
   // Active navigation tab - default to 'home' (initial dashboard screen)
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -265,7 +278,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       if (financeLock.current) { alert('Aguarde a operação em andamento.'); return false; }
       financeLock.current = true;
       setFinanceBusy(true);
-      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
       try {
         const previous = workspaceRef.current;
         const updated = applyFinanceCommand(previous, command);
@@ -288,10 +300,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         setSyncNotification({ message: user
           ? 'Pedido salvo neste aparelho. Envio para a nuvem pendente.'
           : 'Pedido salvo neste aparelho.', type: 'success' });
-        if (user && hasLoadedCloudRef.current && !syncBlockedRef.current) {
-          if (syncInFlightRef.current) syncAgainRef.current = true;
-          else syncTimeoutRef.current = setTimeout(() => { void performCloudSyncRef.current(false); }, automaticSyncDelay());
-        }
+        if (user) scheduleAutomaticSync();
         return true;
       } catch (error) {
         alert(error instanceof Error ? error.message : 'Não foi possível salvar o pedido.');
@@ -300,7 +309,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     }
     if (financeLock.current || syncInFlightRef.current) { alert('Aguarde a operação em andamento.'); return false; }
     financeLock.current = true; setFinanceBusy(true); syncInFlightRef.current = true;
-    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    cancelAutomaticSync();
     try {
       if (user && (!hasLoadedCloudRef.current || !navigator.onLine)) throw new Error('Conecte a conta e aguarde a sincronização para registrar este movimento.');
       const updated = user ? await executeFinanceInCloud(user.uid, workspaceRef.current, cloudBaseRef.current, command, cloudRevisionRef.current) : applyFinanceCommand(workspaceRef.current, command);
@@ -310,12 +319,12 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       if (user) {
         cloudWorkspaceRef.current = updated; cloudRevisionRef.current = updated.revision || 0;
         cloudBaseRef.current = createWorkspaceSyncBase(updated); storeCloudBase(cloudBaseRef.current);
-        hasLocalChangesRef.current = false; storePendingSync(false); setSyncStatus('synced'); setLastSyncedAt(new Date());
+        hasLocalChangesRef.current = false; nextAutomaticAtRef.current = 0; storePendingSync(false); setSyncStatus('synced'); setLastSyncedAt(new Date());
       } else { hasLocalChangesRef.current = true; storePendingSync(true); setSyncStatus('offline'); }
       return true;
     } catch (error) { alert(syncFailureKind(error) === 'quota' ? 'O Firebase não aceitou esta operação agora. Confira o registro antes de tentar novamente.' : error instanceof Error ? error.message : 'Não foi possível registrar.'); return false; }
-    finally { financeLock.current = false; syncInFlightRef.current = false; setFinanceBusy(false); }
-  }, [user, applyWorkspaceData]);
+    finally { financeLock.current = false; syncInFlightRef.current = false; setFinanceBusy(false); if (user) scheduleAutomaticSync(); }
+  }, [user, applyWorkspaceData, cancelAutomaticSync, scheduleAutomaticSync]);
 
   // Auto-dismiss notification toast
   useEffect(() => {
@@ -328,23 +337,22 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
 
   const performCloudSync = useCallback(async (showFeedback = false) => {
     if (!user || !hasLoadedCloudRef.current) return;
+    if (!hasLocalChangesRef.current) {
+      if (showFeedback) setSyncNotification({ message: 'Não há alterações locais para enviar.', type: 'info' });
+      return;
+    }
     if(showFeedback)syncBlockedRef.current=false;
     if(syncBlockedRef.current)return;
 
-    if (syncInFlightRef.current) {
-      syncAgainRef.current = true;
-      return;
-    }
+    if (syncInFlightRef.current) return;
 
     syncInFlightRef.current = true;
-    syncAgainRef.current = false;
-    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    cancelAutomaticSync();
     setSyncStatus('syncing');
 
     const startedAtVersion = localChangeVersionRef.current;
     const localSnapshot = workspaceRef.current;
     const mergeBase = cloudBaseRef.current;
-    let nextDelay=AUTO_SYNC_DELAY_MS;
 
     try {
       let uploaded: WorkspaceData | null = null;
@@ -417,7 +425,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         hasLocalChangesRef.current = true;
         storePendingSync(true);
         setSyncStatus('pending');
-        syncAgainRef.current = true;
       }
     } catch (error) {
       console.warn('Erro ao enviar dados para a nuvem:', error);
@@ -433,19 +440,13 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       const kind=syncFailureKind(error);
       const delay=serviceRetryDelay(kind,++syncRetryAttemptRef.current);
       syncBlockedRef.current=delay===null;
-      syncAgainRef.current=delay!==null;
-      if(delay!==null){nextDelay=delay;nextAutomaticAtRef.current=Date.now()+delay;}
+      if(delay!==null)nextAutomaticAtRef.current=Date.now()+Math.max(AUTO_SYNC_INTERVAL_MS,delay);
       if(kind==='quota')setSyncNotification({message:'O Firebase recusou este envio por limite de uso. Os dados continuam neste aparelho; o app tentará novamente sem enviar várias vezes seguidas.',type:'error'});
     } finally {
       syncInFlightRef.current = false;
-      if (syncAgainRef.current && !syncBlockedRef.current) {
-        syncAgainRef.current = false;
-        syncTimeoutRef.current = setTimeout(() => {
-          void performCloudSyncRef.current(false);
-        }, nextDelay);
-      }
+        scheduleAutomaticSync();
     }
-  }, [applyWorkspaceData, user]);
+  }, [applyWorkspaceData, cancelAutomaticSync, scheduleAutomaticSync, user]);
 
   performCloudSyncRef.current = performCloudSync;
 
@@ -463,9 +464,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       setUser(currentUser);
 
       if(unsubscribeDoc){unsubscribeDoc();unsubscribeDoc=null;}
-      if(reconnectTimerRef.current!==null){clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null;}
       if (currentUser) {
         syncBlockedRef.current=false;
+        hasLoadedCloudRef.current=false;
         setSyncStatus('syncing');
         // Display identity comes from Firebase Auth; opening the app does not
         // rewrite a Firestore profile or start the SDK's separate write queue.
@@ -488,9 +489,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
                 storeCloudBase(cloudBaseRef.current);
               }
               setSyncStatus('pending');
-              syncTimeoutRef.current = setTimeout(() => {
-                void performCloudSyncRef.current(false);
-              }, automaticSyncDelay());
+              if (manualAfterConnectRef.current) {
+                manualAfterConnectRef.current = false;
+                void performCloudSyncRef.current(true);
+              } else scheduleAutomaticSync();
             } else {
               cloudBaseRef.current = createWorkspaceSyncBase(cloudData);
               storeCloudBase(cloudBaseRef.current);
@@ -503,30 +505,18 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               });
             }
           } else {
-            // First time this user connects: upload their current local workspace to cloud so nothing is lost!
-            const startedAtVersion = localChangeVersionRef.current;
-            const createdCloud = await uploadWorkspaceToCloud(currentUser.uid, workspaceRef.current);
-            if (!isCurrent()) return;
-            cloudWorkspaceRef.current = createdCloud;
-            cloudRevisionRef.current = createdCloud.revision || 1;
+            cloudWorkspaceRef.current = null;
+            cloudRevisionRef.current = undefined;
             hasLoadedCloudRef.current = true;
-            const changedDuringUpload = localChangeVersionRef.current !== startedAtVersion;
-            hasLocalChangesRef.current = changedDuringUpload;
-            storePendingSync(changedDuringUpload);
-            cloudBaseRef.current = createWorkspaceSyncBase(createdCloud);
-            storeCloudBase(cloudBaseRef.current);
-            setSyncStatus(changedDuringUpload ? 'pending' : 'synced');
-            if (changedDuringUpload) syncTimeoutRef.current = setTimeout(() => {
-              void performCloudSyncRef.current(false);
-            }, automaticSyncDelay());
-            setLastSyncedAt(new Date());
-            setSyncNotification({
-              message: `Conta conectada com sucesso! Seus dados cadastrados foram salvos com segurança na nuvem.`,
-              type: 'success',
-            });
+            setSyncStatus(hasLocalChangesRef.current ? 'pending' : 'synced');
+            if (manualAfterConnectRef.current) {
+              manualAfterConnectRef.current = false;
+              void performCloudSyncRef.current(true);
+            } else scheduleAutomaticSync();
           }
         } catch (err) {
           if (!isCurrent()) return;
+          manualAfterConnectRef.current = false;
           console.warn('Erro ao carregar dados do usuário na nuvem:', err);
           setSyncStatus('error');
           if (syncFailureKind(err) === 'quota') {
@@ -535,6 +525,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             return;
           }
           retryCloudConnection(err);
+          return;
         }
 
         // Subscribe to real-time changes across devices (Notebook <-> Phone <-> Tablet)
@@ -544,7 +535,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           (updatedData) => {
             if (!isCurrent()) return;
             if (updatedData) {
-              reconnectAttemptRef.current=0;
               cloudWorkspaceRef.current = updatedData;
               const incomingRevision = updatedData.revision || 0;
               if (incomingRevision === cloudRevisionRef.current && !hasLocalChangesRef.current) return;
@@ -558,13 +548,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
                   storeCloudBase(cloudBaseRef.current);
                 }
                 setSyncStatus('pending');
-                if (incomingRevision !== cloudRevisionRef.current) syncAgainRef.current = true;
-                if (!syncInFlightRef.current && !syncBlockedRef.current) {
-                  if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-                  syncTimeoutRef.current = setTimeout(() => {
-                    void performCloudSyncRef.current(false);
-                  }, automaticSyncDelay());
-                }
+                scheduleAutomaticSync();
                 return;
               }
               cloudRevisionRef.current = incomingRevision;
@@ -587,13 +571,14 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               retryCloudConnection(error);
             } else if(kind==='blocked') {
               syncBlockedRef.current=true;
-              if(syncTimeoutRef.current)clearTimeout(syncTimeoutRef.current);
+              cancelAutomaticSync();
             }
             setSyncStatus('error');
             setSyncNotification({message:kind==='quota'?'O Firebase recusou a sincronização por limite de uso. Seus dados locais foram preservados.':error.message,type:'error'});
           }
         );
       } else {
+        manualAfterConnectRef.current = false;
         cloudWorkspaceRef.current = null;
         cloudRevisionRef.current = undefined;
         hasLoadedCloudRef.current = false;
@@ -604,15 +589,14 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     return () => {
       disposed = true;
       authGeneration += 1;
-      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+      cancelAutomaticSync();
       unsubscribeAuth();
       if (unsubscribeDoc) unsubscribeDoc();
-      if (reconnectTimerRef.current!==null) { clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null; }
     };
-  }, [applyWorkspaceData, retryCloudConnection, cloudRetryGeneration, companyLogin, companyOwnerUid]);
+  }, [applyWorkspaceData, cancelAutomaticSync, retryCloudConnection, scheduleAutomaticSync, cloudRetryGeneration, companyLogin, companyOwnerUid]);
 
   // Alterações ficam salvas localmente na hora e entram em uma fila de envio.
-  // Agrupa alterações rápidas e envia após quinze segundos sem novas mudanças.
+  // Envia em lotes após 30 minutos, apenas se houver alterações pendentes.
   useEffect(() => {
     const observed = observedWorkspaceRef.current;
     observedWorkspaceRef.current = workspaceState;
@@ -628,19 +612,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     localChangeVersionRef.current += 1;
     hasLocalChangesRef.current = true;
     storePendingSync(true);
-    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-    setSyncStatus('pending');
-
-    if (!user || !hasLoadedCloudRef.current || syncBlockedRef.current) return;
-
-    syncTimeoutRef.current = setTimeout(() => {
-      void performCloudSyncRef.current(false);
-    }, automaticSyncDelay());
-
-    return () => {
-      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-    };
-  }, [workspaceState]);
+    setSyncStatus(user ? 'pending' : 'offline');
+    if (user) scheduleAutomaticSync();
+  }, [workspaceState, user, scheduleAutomaticSync]);
 
   useEffect(() => { saveWorkspaceSnapshot(workspaceRef.current); }, [materials, products, purchases, productions, sales, customers, paymentMethods, suppliers, settings, todos, projects, finance, stockMovements]);
 
@@ -685,7 +659,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       return;
     }
     if (!hasLoadedCloudRef.current) {
-      if(reconnectTimerRef.current!==null){clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null;}
+      cancelAutomaticSync();
+      manualAfterConnectRef.current = hasLocalChangesRef.current;
       setCloudRetryGeneration(generation=>generation+1);
       return;
     }
@@ -698,7 +673,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     if (syncInFlightRef.current) return;
 
     syncInFlightRef.current = true;
-    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    cancelAutomaticSync();
     try {
       setSyncStatus('syncing');
       const cloud = await fetchWorkspaceFromCloud(user.uid);
@@ -710,6 +685,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       cloudBaseRef.current = createWorkspaceSyncBase(cloud);
       storeCloudBase(cloudBaseRef.current);
       hasLocalChangesRef.current = false;
+      nextAutomaticAtRef.current = 0;
       storePendingSync(false);
       applyWorkspaceData(cloud);
       setSyncStatus('synced');
@@ -720,6 +696,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       alert('Erro ao importar da nuvem: ' + (error?.message || 'erro desconhecido'));
     } finally {
       syncInFlightRef.current = false;
+      scheduleAutomaticSync();
     }
   };
 
@@ -729,7 +706,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     if (syncInFlightRef.current) return;
 
     syncInFlightRef.current = true;
-    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    cancelAutomaticSync();
     try {
       setSyncStatus('syncing');
       const [previous, current] = await Promise.all([
@@ -750,6 +727,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       cloudBaseRef.current = createWorkspaceSyncBase(restored);
       storeCloudBase(cloudBaseRef.current);
       hasLocalChangesRef.current = false;
+      nextAutomaticAtRef.current = 0;
       storePendingSync(false);
       applyWorkspaceData(restored);
       setSyncStatus('synced');
@@ -760,6 +738,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       alert('Erro ao restaurar o backup anterior: ' + (error?.message || 'erro desconhecido'));
     } finally {
       syncInFlightRef.current = false;
+      scheduleAutomaticSync();
     }
   };
 
