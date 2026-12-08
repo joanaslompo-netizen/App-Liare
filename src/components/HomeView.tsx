@@ -171,15 +171,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {incomingPurchases.slice(0, showPurchases ? undefined : 4).map(purchase => {
             const expected = purchase.expectedDeliveryDate;
             const late = !!expected && expected < today;
-            const items = purchase.items.filter(item => !item.receivedDate).map(item => item.materialName);
+            const pendingCount = purchase.items.filter(item => !item.receivedDate).length;
+            const supplier = /^mercado livre$/i.test(purchase.supplierName.trim()) ? 'Mercado Livre' : purchase.supplierName;
             return <li key={purchase.id}>
               <button type="button" className={rowClass}
                 onClick={() => onOpenPurchase ? onOpenPurchase(purchase.id) : onNavigate('purchases')}>
                 <span className="min-w-0 flex-1">
-                  <strong className="block truncate text-sm text-[#352f2b]">{purchase.supplierName}</strong>
-                  <span className="block truncate text-xs text-[#74675f]">{items.join(' · ')}</span>
-                  <span className={late ? 'text-xs font-semibold text-red-700' : 'text-xs text-[#74675f]'}>
-                    {late ? 'Atrasada · ' : ''}{expected ? (expected === today ? 'Chega hoje' : `Prevista para ${formatDate(expected)}`) : 'Sem previsão'}
+                  <strong className="block text-sm text-[#352f2b]">{supplier}</strong>
+                  <span className="block text-xs text-[#74675f]">{formatDate(purchase.date)} • {formatCurrency(purchase.totalAmount)}</span>
+                  <span className="block text-xs font-semibold text-[#57493f]">
+                    {pendingCount} {pendingCount === 1 ? 'item aguardando entrega' : 'itens aguardando entrega'}
+                  </span>
+                  <span className={late ? 'block text-xs font-semibold text-red-700' : 'block text-xs text-[#74675f]'}>
+                    {expected ? `Previsão: ${formatDate(expected)}${late ? ' • Atrasada' : expected === today ? ' • Hoje' : ''}` : 'Sem previsão'}
                   </span>
                 </span>
                 <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[#92553f]" />
