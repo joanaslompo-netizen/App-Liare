@@ -68,6 +68,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(() => purchases.find(p => p.id === initialPurchaseId) || null);
   const currentDetails = purchases.find(p => p.id === viewingPurchase?.id);
+  const [purchaseToReceive, setPurchaseToReceive] = useState<Purchase | null>(null);
+  const showReceivedNotice = () => setNotice('Recebimento registrado. Os materiais entraram no estoque.');
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState('');
   const [draftError,setDraftError] = useState('');
@@ -76,6 +78,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const visibleDrafts = drafts.filter(draft=>!purchases.some(p=>p.id===draft.id));
   useEffect(() => {
     setDrafts(readPurchaseDrafts(draftScope));
+    setPurchaseToReceive(null);
     setActiveDraft(null);
     setIsModalOpen(false);
   },[draftScope]);
@@ -300,9 +303,13 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
                         <Building2 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                         {p.supplierName}
                       </span>
-                      {!p.cancelledAt && p.awaitingReceipt && <span className="text-xs text-amber-800">
-                        {p.expectedDeliveryDate && p.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega'}
-                      </span>}
+                      {purchaseIsPending(p) && (onReceivePurchase ? (
+                        <button type="button" aria-haspopup="dialog" title="Registrar recebimento"
+                          onClick={() => setPurchaseToReceive(p)}
+                          className="mt-0.5 inline-flex min-h-7 items-center rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900 underline underline-offset-2 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">
+                          {purchasePendingLabel(p)}
+                        </button>
+                      ) : <span className="text-xs text-amber-800">{purchasePendingLabel(p)}</span>)}
                       {!p.cancelledAt && p.receivedDate && <span className="text-xs text-green-800">Recebida em {formatDate(p.receivedDate)}</span>}
                     </td>
                     <td className="py-3 px-4 text-stone-500 font-mono text-xs">
@@ -386,6 +393,19 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
         />
       )}
 
+      {purchaseToReceive && onReceivePurchase && (
+        <PurchaseReceiptModal
+          purchase={purchaseToReceive}
+          onClose={() => setPurchaseToReceive(null)}
+          onConfirm={async () => {
+            if (!await onReceivePurchase(purchaseToReceive)) return false;
+            setPurchaseToReceive(null);
+            showReceivedNotice();
+            return true;
+          }}
+        />
+      )}
+
       {/* Purchase Details Modal */}
       {currentDetails && (
         <PurchaseDetailsModal
@@ -395,7 +415,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           onClose={() => setViewingPurchase(null)}
           onEdit={() => editPurchase(currentDetails)}
           onReceive={onReceivePurchase ? async () => {
-            if (await onReceivePurchase(currentDetails)) setNotice('Recebimento registrado. Os materiais entraram no estoque.');
+            if (await onReceivePurchase(currentDetails)) showReceivedNotice();
           } : undefined}
         />
       )}
@@ -986,6 +1006,58 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   );
 };
 
+const purchaseIsPending = (purchase: Purchase) => !purchase.cancelledAt && !!purchase.awaitingReceipt && !purchase.stockApplied;
+const purchasePendingLabel = (purchase: Purchase) =>
+  purchase.expectedDeliveryDate && purchase.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega';
+
+const PurchaseReceiptModal: React.FC<{ purchase: Purchase; onClose: () => void; onConfirm: () => Promise<boolean> }> = ({
+  purchase, onClose, onConfirm,
+}) => {
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const close = () => { if (!busyRef.current) onClose(); };
+  const confirmReceipt = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (!await onConfirm()) setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalFrame onClose={close} className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/60 p-4">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
+        <div className="liare-modal-header border-b border-stone-100 px-5 py-4">
+          <h3 className="text-lg font-bold text-stone-900">Registrar recebimento</h3>
+        </div>
+        <div className="liare-modal-body space-y-3 px-5 py-4 text-sm text-stone-700">
+          <p className="font-semibold text-stone-900">{purchase.supplierName} · {formatDate(purchase.date)} · {formatCurrency(purchase.totalAmount)}</p>
+          {purchase.invoiceNumber && <p>NF / pedido: {purchase.invoiceNumber}</p>}
+          <ul className="list-disc space-y-0.5 pl-5">
+            {purchase.items.map((item, index) => <li key={index}>{formatNumber(item.quantity)} {UNIT_SHORT[item.unit]} · {item.materialName}</li>)}
+          </ul>
+          <p>A compra chegou completa? Ao confirmar, os materiais entram no estoque.</p>
+          {failed && <p role="alert" className="text-rose-800">Não foi possível registrar o recebimento. Confira o status no histórico antes de tentar de novo.</p>}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 bg-stone-50 px-5 py-3">
+          <button type="button" autoFocus onClick={close} disabled={busy} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium">Voltar</button>
+          <button type="button" onClick={() => void confirmReceipt()} disabled={busy} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+            {busy ? 'Registrando…' : 'Confirmar recebimento'}
+          </button>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+};
+
 // Details Modal
 const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData; onClose: () => void; onEdit: () => void; onReceive?: () => Promise<void> }> = ({
   purchase,
@@ -995,7 +1067,7 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
   onReceive,
 }) => {
   const [receiving, setReceiving] = useState(false);
-  const pending = !purchase.cancelledAt && purchase.awaitingReceipt && !purchase.stockApplied;
+  const pending = purchaseIsPending(purchase);
   const receive = async () => {
     if (!onReceive || receiving || !confirm('A compra chegou completa? Confirmar adiciona os materiais ao estoque.')) return;
     setReceiving(true);
@@ -1066,7 +1138,7 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
           </div>
 
           {pending && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            {purchase.expectedDeliveryDate && purchase.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega'}
+            {purchasePendingLabel(purchase)}
             {purchase.expectedDeliveryDate ? ` · Previsão: ${formatDate(purchase.expectedDeliveryDate)}` : ' · Sem previsão'}
           </p>}
           {!purchase.cancelledAt && purchase.receivedDate && <p className="text-sm font-semibold text-green-800">Recebida em {formatDate(purchase.receivedDate)}</p>}
