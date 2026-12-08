@@ -1,5 +1,5 @@
-import { OrderLineOriginalPriceField } from './OrderLineOriginalPriceField';
-import { editedOriginalPrice, isValidLinePromotion } from '../utils/orderLinePromotion';
+import { OrderLinePromoPriceField } from './OrderLineOriginalPriceField';
+import { editLinePromotionalPrice, editLineUnitPrice, isValidLinePromotion, lineUnitPrice } from '../utils/orderLinePromotion';
 import { KitAromaPicker } from './KitAromaPicker';
 import { kitLineFields, kitSummary, pickKit } from '../utils/configurableKits';
 import React, { useEffect, useRef, useState } from 'react';
@@ -143,7 +143,7 @@ export function OrderEditor({
       return false;
     }
     if (next === 2 && items.some(item => !isValidLinePromotion(item))) {
-      setStep(1); setError('O preço original de cada promoção deve ser maior que o valor cobrado.'); return false;
+      setStep(1); setError('O preço promocional de cada item deve ser menor que o preço unitário.'); return false;
     }
     if (next === 2 && (!items.length || items.some(item => !item.productName.trim() ||
       !Number.isSafeInteger(item.quantity) || item.quantity < 1 || !Number.isFinite(item.unitPrice) || item.unitPrice < 0))) {
@@ -253,15 +253,12 @@ export function OrderEditor({
                 </div>
                 <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                   <label className="text-xs text-[#75665c]">Quantidade<input aria-label={`Quantidade de ${item.productName}`} required type="number" min="1" step="1" className={`${field} mt-1`} value={Number.isFinite(item.quantity) ? item.quantity : ''} onChange={e => update(item.id!, { quantity: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
-                  <label className="text-xs text-[#75665c]">Preço unitário (R$)<input aria-label={`Preço de ${item.productName}`} required type="number" min="0" step="0.01" disabled={delivered} className={`${field} mt-1 disabled:bg-[#f6f1ec]`} value={Number.isFinite(item.unitPrice) ? item.unitPrice : ''} onChange={e => {
-                    const unitPrice = e.target.value === '' ? NaN : Number(e.target.value);
-                    const reference = originalItems.find(row=>row.id===item.id)?.unitPrice ?? item.unitPrice;
-                    update(item.id!, {unitPrice, originalUnitPrice: Number.isFinite(unitPrice) ? editedOriginalPrice(item,unitPrice,reference) : item.originalUnitPrice});
-                  }} /></label>
+                  <label className="text-xs text-[#75665c]">{delivered ? 'Preço cobrado (R$)' : 'Preço unitário (R$)'}<input aria-label={`Preço de ${item.productName}`} required type="number" min="0" step="0.01" disabled={delivered} className={`${field} mt-1 disabled:bg-[#f6f1ec]`} value={delivered ? item.unitPrice : Number.isFinite(lineUnitPrice(item)) ? lineUnitPrice(item) : ''} onChange={e =>
+                    update(item.id!, editLineUnitPrice(item, e.target.value === '' ? NaN : Number(e.target.value)))} /></label>
                   <strong className="pb-3 text-sm">{formatCurrency(Number.isFinite(item.quantity * item.unitPrice) ? item.quantity * item.unitPrice : 0)}</strong>
                 </div>
-                {!delivered && <OrderLineOriginalPriceField name={item.productName} value={item.originalUnitPrice} charged={item.unitPrice}
-                  onChange={value=>update(item.id!,{originalUnitPrice:value})} />}
+                {!delivered && <OrderLinePromoPriceField name={item.productName} base={lineUnitPrice(item)} value={item.originalUnitPrice == null ? undefined : item.unitPrice}
+                  onChange={value=>update(item.id!, editLinePromotionalPrice(item,value))} />}
                 {!delivered && <button type="button" className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#a86149]" onClick={() => { setReplacementId(item.id!); setSelected(item.kitComponents?.length ? products.find(p=>p.id===item.productId) || null : null); setKitChoices(Object.fromEntries((item.kitComponents || []).map(c => [c.slotId,c.productId]))); setCustom(false); }}><ArrowLeftRight className="h-3.5 w-3.5" />{item.kitComponents?.length ? 'Trocar aromas' : 'Trocar produto'}</button>}
               </div>;
             })}</div>

@@ -12,3 +12,15 @@ export const visibleOriginalPrice = (item: LinePrice) => originalPriceForLine(it
 export const isValidLinePromotion = (item: LinePrice) => item.originalUnitPrice == null || visibleOriginalPrice(item) != null;
 export const editedOriginalPrice = (item: LinePrice, charged: number, reference?: number) =>
   originalPriceForLine(item.originalUnitPrice ?? reference, charged);
+
+// The optional promotional field controls whether we store a comparison.
+export const lineUnitPrice = (item: LinePrice) => item.originalUnitPrice ?? item.unitPrice;
+export function lineWithPromotion(unitPrice: number, promotionalPrice?: number): LinePrice {
+  return promotionalPrice == null
+    ? { unitPrice, originalUnitPrice: undefined }
+    : { unitPrice: promotionalPrice, originalUnitPrice: unitPrice };
+}
+export const editLineUnitPrice = (item: LinePrice, price: number) =>
+  lineWithPromotion(price, item.originalUnitPrice == null ? undefined : item.unitPrice);
+export const editLinePromotionalPrice = (item: LinePrice, price?: number) =>
+  lineWithPromotion(lineUnitPrice(item), price);

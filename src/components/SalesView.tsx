@@ -1,5 +1,5 @@
-import { OrderLineOriginalPriceField } from './OrderLineOriginalPriceField';
-import { editedOriginalPrice, isValidLinePromotion, visibleOriginalPrice, originalPriceForLine } from '../utils/orderLinePromotion';
+import { OrderLinePromoPriceField } from './OrderLineOriginalPriceField';
+import { editedOriginalPrice, editLinePromotionalPrice, editLineUnitPrice, isValidLinePromotion, lineUnitPrice, lineWithPromotion, visibleOriginalPrice } from '../utils/orderLinePromotion';
 import { KitAromaPicker } from './KitAromaPicker';
 import { kitLineFields, kitSignature, kitSummary, pickKit, stockReservations } from '../utils/configurableKits';
 import { ReceiptFeeFields } from './CardReceiptFees';
@@ -981,7 +981,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     setFormError('');
     if (next > 0 && !date) { setStep(0); setFormError('Informe a data do pedido para continuar.'); return; }
     if (next === 2 && pendingItem()) { setStep(1); setFormError('Há um produto em preenchimento. Adicione ou salve esse item antes de conferir o pedido.'); return; }
-    if (next === 2 && items.some(item=>!isValidLinePromotion(item))) { setStep(1); setFormError('O preço original de cada promoção deve ser maior que o valor cobrado.'); return; }
+    if (next === 2 && items.some(item=>!isValidLinePromotion(item))) { setStep(1); setFormError('O preço promocional de cada item deve ser menor que o preço unitário.'); return; }
     if (next === 2 && items.length === 0) { setStep(1); setFormError('Adicione pelo menos um produto ao pedido.'); return; }
     setStep(next);
   };
@@ -1085,7 +1085,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
   const addingProduct = products.find(p=>p.id===selectedProductIdToAdd);
   const [qtyToAdd, setQtyToAdd] = useState<string>('1');
   const [priceToAdd, setPriceToAdd] = useState<string>('');
-  const [originalPriceToAdd, setOriginalPriceToAdd] = useState<number>();
+  const [promoPriceToAdd, setPromoPriceToAdd] = useState<number>();
 
   // Item personalizado rápido: pertence somente a este pedido e não entra no catálogo.
   const [isCustomItemMode, setIsCustomItemMode] = useState(false);
@@ -1180,7 +1180,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
 
   // When a product is selected in the combobox, pre-fill its selling price
   const handleSelectProductToAdd = (prod: Product | null) => {
-    setOriginalPriceToAdd(undefined);
+    setPromoPriceToAdd(undefined);
     setKitChoices({});
     if (prod) {
       setSelectedProductIdToAdd(prod.id);
@@ -1289,7 +1289,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
       productName: name,
       quantity,
       unitPrice,
-      originalUnitPrice: existingCustom ? editedOriginalPrice(existingCustom,unitPrice,existingCustom.unitPrice) : undefined,
+      originalUnitPrice: existingCustom ? editedOriginalPrice(existingCustom,unitPrice) : undefined,
       unitCost,
       unitBusinessCost: unitCost,
       unitLaborRemuneration: existingCustom?.unitLaborRemuneration ?? 0,
@@ -1408,9 +1408,10 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     }
     const q = Math.max(1, parseInt(qtyToAdd, 10) || 1);
     const parsedPrice = priceToAdd.trim() === '' ? prod.actualPrice : parseFloat(priceToAdd);
-    const p = Number.isFinite(parsedPrice) ? Math.max(0, parsedPrice) : prod.actualPrice;
-    if (!isValidLinePromotion({ unitPrice:p, originalUnitPrice:originalPriceToAdd })) {
-      setFormError('Confira o preço original: ele deve ser maior que o valor cobrado.'); return;
+    const base = Number.isFinite(parsedPrice) ? Math.max(0, parsedPrice) : prod.actualPrice;
+    const { unitPrice: p, originalUnitPrice } = lineWithPromotion(base, promoPriceToAdd);
+    if (!isValidLinePromotion({ unitPrice:p, originalUnitPrice })) {
+      setFormError('O preço promocional deve ser menor que o preço unitário.'); return;
     }
     setFormError('');
     let kitFields: Partial<SaleItem> = {};
@@ -1419,7 +1420,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     const cost = kitFields.unitCost ?? (prod.unitCostFromBatch > 0 ? prod.unitCostFromBatch : prod.totalCost);
 
     // Check if product already exists in items list: if so, increment quantity
-    const existingIndex = items.findIndex((it) => it.productId === prod.id && it.unitPrice === p && it.originalUnitPrice === originalPriceToAdd && it.unitCost === cost && kitSignature(it) === kitSignature(kitFields));
+    const existingIndex = items.findIndex((it) => it.productId === prod.id && it.unitPrice === p && it.originalUnitPrice === originalUnitPrice && it.unitCost === cost && kitSignature(it) === kitSignature(kitFields));
     if (existingIndex >= 0) {
       const updated = [...items];
       const existing = updated[existingIndex];
@@ -1441,7 +1442,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
         productImageUrl: prod.imageUrl?.startsWith('data:image/') ? undefined : prod.imageUrl,
         quantity: q,
         unitPrice: p,
-        originalUnitPrice: originalPriceToAdd,
+        originalUnitPrice,
         unitCost: cost,
         unitBusinessCost: financialSplit.businessCostPerUnit,
         unitLaborRemuneration: financialSplit.laborRemunerationPerUnit,
@@ -1453,7 +1454,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     }
 
     // Reset picker inputs
-    setOriginalPriceToAdd(undefined);
+    setPromoPriceToAdd(undefined);
     setKitChoices({});
     setSelectedProductIdToAdd('');
     setQtyToAdd('1');
@@ -1482,20 +1483,13 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     );
   };
 
-  // Update item price
-  const handleUpdateItemPrice = (id: string, newPrice: number) => {
-    const validPrice = Math.max(0, newPrice);
-    setItems(
-      items.map((it) => {
-        if (it.id !== id) return it;
-        return {
-          ...it,
-          unitPrice: validPrice,
-          originalUnitPrice: editedOriginalPrice(it,validPrice,it.unitPrice),
-          subtotal: it.quantity * validPrice,
-        };
-      })
-    );
+  const handleUpdateItemPrice = (id: string, value: number | undefined, promotional = false) => {
+    setItems(previous => previous.map(item => {
+      if (item.id !== id) return item;
+      const price = promotional ? editLinePromotionalPrice(item,value)
+        : editLineUnitPrice(item,value ?? 0);
+      return { ...item, ...price, subtotal: item.quantity * price.unitPrice };
+    }));
   };
 
   // Aggregate totals from items + order discount
@@ -1527,7 +1521,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
     if (isAddingPaymentCategory && newPaymentCategoryInput.trim()) { setStep(2); setFormError('Confirme a nova forma de pagamento antes de concluir.'); return; }
     if (!date) { setStep(0); setFormError('Informe a data do pedido.'); return; }
     if (!existingSale && (step !== 2 || pendingItem())) { goToStep(2); return; }
-    if (items.some(item=>!isValidLinePromotion(item))) { setStep(1); setFormError('O preço original de cada promoção deve ser maior que o valor cobrado.'); return; }
+    if (items.some(item=>!isValidLinePromotion(item))) { setStep(1); setFormError('O preço promocional de cada item deve ser menor que o preço unitário.'); return; }
     if (discountError) { setStep(2); setFormError(discountError); return; }
     const invalid = e.currentTarget.querySelector(':invalid') as HTMLInputElement | null;
     if (invalid) {
@@ -1904,7 +1898,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
             <div className="bg-white p-3 rounded-xl border border-stone-200 shadow-2xs space-y-3">
               {pendingItem() && <button type="button" onClick={() => {
                 if (!confirm('Descartar somente o item em preenchimento? Os itens já adicionados serão mantidos.')) return;
-                resetCustomItemEditor(); setSelectedProductIdToAdd(''); setPriceToAdd(''); setOriginalPriceToAdd(undefined); setQtyToAdd('1'); setFormError('');
+                resetCustomItemEditor(); setSelectedProductIdToAdd(''); setPriceToAdd(''); setPromoPriceToAdd(undefined); setQtyToAdd('1'); setFormError('');
               }} className="text-xs text-[#a86149] underline">Limpar item em preenchimento</button>}
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className="text-xs font-bold text-stone-700">
@@ -1988,18 +1982,13 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
                       </div>
 
                       <div className="sm:col-span-4">
-                        <label className="block text-xs font-bold text-stone-500 mb-0.5">Preço (R$)</label>
+                        <label className="block text-xs font-bold text-stone-500 mb-0.5">Preço unitário (R$)</label>
                         <input
                           type="number"
                           step="0.01"
                           min="0"
                           aria-label="Preço do produto" value={priceToAdd}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setPriceToAdd(value);
-                            const charged = value.trim() === '' ? addingProduct?.actualPrice : Number(value);
-                            if (charged != null) setOriginalPriceToAdd(current => originalPriceForLine(current ?? addingProduct?.actualPrice,charged));
-                          }}
+                          onChange={(e) => setPriceToAdd(e.target.value)}
                           onBlur={() => {
                             const parsed = parseFloat(priceToAdd);
                             if (Number.isFinite(parsed)) {
@@ -2021,8 +2010,8 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
                         </button>
                       </div>
                     </div>
-                    {addingProduct && <OrderLineOriginalPriceField name={addingProduct.name} value={originalPriceToAdd}
-                      charged={priceToAdd.trim()==='' ? addingProduct.actualPrice : Number(priceToAdd)} onChange={setOriginalPriceToAdd} />}
+                    {addingProduct && <OrderLinePromoPriceField name={addingProduct.name} value={promoPriceToAdd}
+                      base={priceToAdd.trim()==='' ? addingProduct.actualPrice : Number(priceToAdd)} onChange={setPromoPriceToAdd} />}
                   </div>
                 </div>
               ) : (
@@ -2264,8 +2253,8 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
                             </span>
                           </div>
                           {kitSummary(item) && <p className="text-xs text-stone-600">{kitSummary(item)}</p>}
-                          <OrderLineOriginalPriceField name={item.productName} value={item.originalUnitPrice} charged={item.unitPrice}
-                            onChange={value=>setItems(previous=>previous.map(row=>row.id===item.id ? {...row,originalUnitPrice:value} : row))} />
+                          <OrderLinePromoPriceField name={item.productName} base={lineUnitPrice(item)} value={item.originalUnitPrice == null ? undefined : item.unitPrice}
+                            onChange={value=>handleUpdateItemPrice(itemId,value,true)} />
                           <span className="text-xs text-stone-500">
                             {item.isCustom && (!item.customRecipeItems || item.customRecipeItems.length === 0)
                               ? 'Custo ainda não preenchido'
@@ -2390,8 +2379,8 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
                           type="number"
                           step="0.01"
                           min="0"
-                          value={item.unitPrice}
-                          onChange={(e) => handleUpdateItemPrice(itemId, parseFloat(e.target.value) || 0)}
+                          aria-label={`Preço unitário de ${item.productName}`} value={lineUnitPrice(item)}
+                          onChange={(e) => handleUpdateItemPrice(itemId, e.target.value === '' ? undefined : Number(e.target.value))}
                           className="w-full py-1 px-1.5 text-xs font-semibold bg-stone-50 border border-stone-200 rounded-md focus:ring-1 focus:ring-[#a86149] text-stone-900 text-right"
                         />
                       </div>
