@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import * as protocol from './workspaceRecordStore';
-import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { syncFailureKind } from './syncRetryPolicy';
 import { withoutReservations } from '../utils/configurableKits';
 import * as workspaceConfig from '../config/workspace';
 import * as ledger from '../utils/financeLedger';
@@ -18,6 +18,8 @@ const sale=(id:string)=>({id,date:'2026-10-14',productId:'p',productName:'Vela',
 cloud.sales=[sale('a'),sale('b')];cloud.finance.entries=[ledger.makeEntry('receipt',300,{id:'advance',customerId:'c'})];docs.set(legacy,structuredClone(cloud));
 const snapshot=(ref:string)=>({exists:()=>docs.has(ref),data:()=>structuredClone(docs.get(ref)),metadata:{hasPendingWrites:false}});
 let serverReadCount=0;
+let serverQuota=false;
+const quotaError=()=>Object.assign(new Error('Free daily read units per project'),{code:'resource-exhausted'});
 const listeners=new Map<(data:any)=>void,string>();
 const firestore:any={
   collection:(_:unknown,...path:string[])=>path.join('/'),
@@ -29,7 +31,7 @@ const firestore:any={
     serverReadCount++;
     return {docs:refs.filter(ref=>docs.has(ref)).map(ref=>({...snapshot(ref),id:ref.split('/').at(-1)}))};
   },
-  doc:(_:unknown,...path:string[])=>path.join('/'),getDocFromCache:async()=>{throw Error('Cache miss');},getDocFromServer:async(ref:string)=>{serverReadCount++;return snapshot(ref);},onSnapshot:(ref:any,callback:any)=>{listeners.set(callback,ref);return ()=>listeners.delete(callback);},runTransaction:async(_:unknown,callback:any)=>{
+  doc:(_:unknown,...path:string[])=>path.join('/'),getDocFromCache:async()=>{throw Error('Cache miss');},getDocFromServer:async(ref:string)=>{serverReadCount++;if(serverQuota)throw quotaError();return snapshot(ref);},onSnapshot:(ref:any,callback:any)=>{listeners.set(callback,ref);return ()=>listeners.delete(callback);},runTransaction:async(_:unknown,callback:any)=>{
  for(let attempt=0;attempt<5;attempt++){
   // Firestore reads one consistent snapshot throughout each transaction attempt.
   const transactionDocs=structuredClone(docs),transactionVersions=new Map(versions);
@@ -43,8 +45,8 @@ const firestore:any={
  throw Error('Transaction retry limit');
 }};
 function compile(path:string,imports:Record<string,any>){const source=fs.readFileSync(new URL(path,import.meta.url),'utf8');const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const exports:any={};new Function('require','exports',compiled)((name:string)=>name in imports?imports[name]:assert.fail(`Unexpected import ${name}`),exports);return exports;}
-const adapter=compile('./firestoreRecordAdapter.ts',{'firebase/firestore':firestore,'./workspaceRecordStore':protocol,'./cloudQuotaGuard':{cloudQuotaGuard}});
-const service=compile('./cloudSync.ts',{'firebase/firestore':firestore,'../lib/firebase':{db:{}},'../utils/financeLedger':ledger,'../utils/configurableKits':{withoutReservations},'../config/workspace':workspaceConfig,'./workspaceRecordStore':protocol,'./firestoreRecordAdapter':adapter,'./cloudQuotaGuard':{cloudQuotaGuard}});
+const adapter=compile('./firestoreRecordAdapter.ts',{'firebase/firestore':firestore,'./workspaceRecordStore':protocol,'./syncRetryPolicy':{syncFailureKind}});
+const service=compile('./cloudSync.ts',{'firebase/firestore':firestore,'../lib/firebase':{db:{}},'../utils/financeLedger':ledger,'../utils/configurableKits':{withoutReservations},'../config/workspace':workspaceConfig,'./workspaceRecordStore':protocol,'./firestoreRecordAdapter':adapter,'./syncRetryPolicy':{syncFailureKind}});
 const local=structuredClone(cloud),base=service.createWorkspaceSyncBase(local);
 const results=await Promise.allSettled(['a','b'].map(id=>service.executeFinanceInCloud('test',local,base,{type:'entry',entry:ledger.makeEntry('credit_use',250,{id:`use_${id}`,saleId:id,customerId:'c'})})));
 assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -320,20 +322,25 @@ assert.equal(delivered,1);
 stop();
 assert.equal(listeners.size,0);
 console.log('PASS consultas: leituras concorrentes e eventos iniciais agrupados sem listeners remanescentes.');
-let quotaErrors=0;
-const stopQuota=service.subscribeToWorkspace('test',()=>assert.fail('Unexpected quota data'),()=>{quotaErrors++;});
-cloudQuotaGuard.record('test',{code:'resource-exhausted',message:'Free daily read units per project'},'read');
-assert.equal(listeners.size,0,'Cota de leitura encerra os listeners ativos do SDK');
+let quotaErrors=0, reportQuota!:()=>void;
+const quotaObserved = new Promise<void>(resolve=>{reportQuota=resolve;});
+serverQuota=true;
+const stopQuota=service.subscribeToWorkspace('test',()=>assert.fail('Unexpected quota data'),(error:any)=>{
+  assert.equal(error.code,'resource-exhausted');quotaErrors++;reportQuota();
+});
+for(const listener of listeners.keys())listener({metadata:{hasPendingWrites:false}});
+await quotaObserved;
+assert.equal(listeners.size,0,'Uma recusa real encerra só os listeners daquela tentativa.');
 assert.equal(quotaErrors,1);
-const blocked=service.subscribeToWorkspace('test',()=>assert.fail('Unexpected data'),()=>{quotaErrors++;});
-await Promise.resolve();
-assert.equal(listeners.size,0,'Reabrir não cria novos listeners durante cota de leitura');
-assert.equal(quotaErrors,2);
-const beforePausedRead=serverReadCount;
-await assert.rejects(service.fetchWorkspaceFromCloud('test'));
-assert.equal(serverReadCount,beforePausedRead);
-stopQuota();blocked();
-console.log('PASS cota de leitura: listeners encerrados, reabertura e consultas bloqueadas antes de novas chamadas de banco.');
+stopQuota();
+serverQuota=false;
+const beforeRetryRead=serverReadCount;
+assert(await service.fetchWorkspaceFromCloud('test'));
+assert(serverReadCount>beforeRetryRead,'O próximo acesso chega ao Firebase sem trava até o fim do dia.');
+const stopReopened=service.subscribeToWorkspace('test',()=>{},()=>assert.fail('Unexpected quota error'));
+assert.equal(listeners.size,2);
+stopReopened();
+console.log('PASS cota de leitura: as tentativas encerram sem repetição e a próxima abertura funciona quando o servidor libera.');
 
 // A locally cancelled order is historical data, not a second save_order.
 const cancelBase = await service.uploadWorkspaceToCloud('cancel-test', {

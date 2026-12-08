@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { syncFailureKind } from './syncRetryPolicy';
 import { createRecordStore, HEAD_ID, LEGACY_ID, planRecordWrite } from './workspaceRecordStore';
 
 const disk = new Map<string, any>();
@@ -55,7 +55,7 @@ const source = fs.readFileSync(new URL('./firestoreRecordAdapter.ts', import.met
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const exports: any = {};
 new Function('require', 'exports', compiled)((name: string) => {
-  if (name === './cloudQuotaGuard') return { cloudQuotaGuard };
+  if (name === './syncRetryPolicy') return { syncFailureKind };
   assert.equal(name, 'firebase/firestore'); return firestore;
 }, exports);
 
@@ -108,19 +108,8 @@ disk.set(ids[0],cached);
 transactionFailure = { code: 'resource-exhausted', message: 'Free daily write units per project' };
 const beforeQuota = transactionCalls;
 await assert.rejects(adapter.transaction(async () => null));
-await assert.rejects(adapter.transaction(async () => null));
-assert.equal(transactionCalls - beforeQuota, 1, 'A cota provoca uma chamada; a nova tentativa é bloqueada antes de chegar ao SDK');
-const limiter = exports.firestoreRecordAdapter({}, 'read-burst');
-cloudQuotaGuard.reserveRead('read-burst', 5999);
-const callsBeforeBurst = reads.length;
-await limiter.get(HEAD_ID);
-await assert.rejects(limiter.get(LEGACY_ID), /pausou a sincronização/);
-await assert.rejects(limiter.get(LEGACY_ID), /pausou a sincronização/);
-assert.equal(reads.length - callsBeforeBurst, 1, 'After budget exhaustion, no more requests reach the SDK.');
-const many = exports.firestoreRecordAdapter({}, 'batch-burst');
-cloudQuotaGuard.reserveRead('batch-burst', 5999);
-const callsBeforeBatch = serverBatches.length;
-await Promise.all(Array.from({length: 8}, (_, i) =>
-  assert.rejects(many.get(`r5_${String(i).padStart(32, '0')}_987`), /pausou a sincronização/)));
-assert.equal(serverBatches.length, callsBeforeBatch, 'A batch needs budget for every requested document, not just one request.');
+assert.equal(transactionCalls - beforeQuota, 1, 'Falha de cota não repete a mesma transação no SDK.');
+transactionFailure = null;
+await adapter.transaction(async () => null);
+assert.equal(transactionCalls - beforeQuota, 2, 'A próxima tentativa explícita chega ao servidor, sem trava local.');
 console.log('PASS sincronização: 48 registros em 6 consultas na primeira leitura, zero consultas de registros com cache e proteção por checksum preservada. PASS cache: nova visita sem baixar registro conhecido, consulta simultânea única, índices e transações atualizados no servidor, cache ausente recuperável.');

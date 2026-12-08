@@ -1,8 +1,7 @@
 import { stockReservations } from './utils/configurableKits';
 import { applyProductionStageAdvances, type ProductionStageAdvance } from './utils/productionFlow';
 import { planAutomaticConsumption, automaticStockMovements, validateAutomaticManufacturing } from './utils/automaticManufacturing';
-import {syncFailureKind,retryDelay} from './services/syncRetryPolicy';
-import { cloudQuotaGuard, CloudReadBudgetPausedError } from './services/cloudQuotaGuard';
+import {coalescedSyncDelay,serviceRetryDelay,syncFailureKind} from './services/syncRetryPolicy';
 import { ModalFrame } from './components/ModalFrame';
 import {canonicalJSON} from './services/workspaceRecordStore';
 import { workspaceStorage as localStorage } from './utils/workspaceStorage';
@@ -158,7 +157,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [user, setUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('offline');
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
-  const [quotaRetryAt, setQuotaRetryAt] = useState<number | null>(null);
   const [cloudRetryGeneration, setCloudRetryGeneration] = useState(0);
   const [isCloudSyncOpen, setIsCloudSyncOpen] = useState(false);
   const [syncNotification, setSyncNotification] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
@@ -182,19 +180,19 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const syncAgainRef = useRef(false);
   const performCloudSyncRef = useRef<(showFeedback?: boolean) => Promise<void>>(async () => {});
   const observedWorkspaceRef = useRef<WorkspaceData | null>(null);
-  const rememberQuota = useCallback((uid: string, error: unknown, access: 'read' | 'write') => {
-    cloudQuotaGuard.record(uid, error, access);
-    const until = cloudQuotaGuard.retryAt(uid);
-    if (until) setQuotaRetryAt(until);
-  }, []);
-  useEffect(() => {
-    if (!quotaRetryAt) return;
-    const timer = setTimeout(() => {
-      setQuotaRetryAt(null);
+  const nextAutomaticAtRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const retryCloudConnection = useCallback((error: unknown) => {
+    if (reconnectTimerRef.current !== null) return;
+    const delay = serviceRetryDelay(syncFailureKind(error), ++reconnectAttemptRef.current);
+    if (delay === null) return;
+    reconnectTimerRef.current = setTimeout(() => {
+      reconnectTimerRef.current = null;
       setCloudRetryGeneration(generation => generation + 1);
-    }, Math.max(0, quotaRetryAt - Date.now()) + 1000);
-    return () => clearTimeout(timer);
-  }, [quotaRetryAt]);
+    }, delay);
+  }, []);
+  const automaticSyncDelay = () => coalescedSyncDelay(Date.now(), nextAutomaticAtRef.current, AUTO_SYNC_DELAY_MS);
 
   // Active navigation tab - default to 'home' (initial dashboard screen)
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -292,7 +290,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           : 'Pedido salvo neste aparelho.', type: 'success' });
         if (user && hasLoadedCloudRef.current && !syncBlockedRef.current) {
           if (syncInFlightRef.current) syncAgainRef.current = true;
-          else syncTimeoutRef.current = setTimeout(() => { void performCloudSyncRef.current(false); }, AUTO_SYNC_DELAY_MS);
+          else syncTimeoutRef.current = setTimeout(() => { void performCloudSyncRef.current(false); }, automaticSyncDelay());
         }
         return true;
       } catch (error) {
@@ -315,9 +313,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         hasLocalChangesRef.current = false; storePendingSync(false); setSyncStatus('synced'); setLastSyncedAt(new Date());
       } else { hasLocalChangesRef.current = true; storePendingSync(true); setSyncStatus('offline'); }
       return true;
-    } catch (error) { if (user) rememberQuota(user.uid, error, 'write'); alert(error instanceof Error ? error.message : 'Não foi possível registrar.'); return false; }
+    } catch (error) { alert(syncFailureKind(error) === 'quota' ? 'O Firebase não aceitou esta operação agora. Confira o registro antes de tentar novamente.' : error instanceof Error ? error.message : 'Não foi possível registrar.'); return false; }
     finally { financeLock.current = false; syncInFlightRef.current = false; setFinanceBusy(false); }
-  }, [user, applyWorkspaceData, rememberQuota]);
+  }, [user, applyWorkspaceData]);
 
   // Auto-dismiss notification toast
   useEffect(() => {
@@ -330,7 +328,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
 
   const performCloudSync = useCallback(async (showFeedback = false) => {
     if (!user || !hasLoadedCloudRef.current) return;
-    if(showFeedback){syncBlockedRef.current=false;syncRetryAttemptRef.current=0;}
+    if(showFeedback)syncBlockedRef.current=false;
     if(syncBlockedRef.current)return;
 
     if (syncInFlightRef.current) {
@@ -390,6 +388,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       if (!uploaded) throw lastConflict || new Error('Não foi possível concluir a sincronização.');
 
       syncRetryAttemptRef.current=0;
+      nextAutomaticAtRef.current=0;
       syncBlockedRef.current=false;
       cloudWorkspaceRef.current = uploaded;
       cloudRevisionRef.current = uploaded.revision || 0;
@@ -422,7 +421,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       }
     } catch (error) {
       console.warn('Erro ao enviar dados para a nuvem:', error);
-      rememberQuota(user.uid, error, 'write');
       hasLocalChangesRef.current = true;
       storePendingSync(true);
       setSyncStatus(error instanceof CloudSyncConflictError ? 'pending' : 'error');
@@ -433,11 +431,11 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         type: error instanceof CloudSyncConflictError ? 'info' : 'error',
       });
       const kind=syncFailureKind(error);
-      const delay=kind==='transient'?retryDelay(++syncRetryAttemptRef.current):null;
+      const delay=serviceRetryDelay(kind,++syncRetryAttemptRef.current);
       syncBlockedRef.current=delay===null;
       syncAgainRef.current=delay!==null;
-      if(delay!==null)nextDelay=delay;
-      if(kind==='quota')setSyncNotification({message:error instanceof CloudReadBudgetPausedError ? error.message : 'A cota da nuvem foi atingida. Os envios automáticos foram pausados; confira o salvamento neste aparelho ou exporte um backup nas Configurações.',type:'error'});
+      if(delay!==null){nextDelay=delay;nextAutomaticAtRef.current=Date.now()+delay;}
+      if(kind==='quota')setSyncNotification({message:'O Firebase recusou este envio por limite de uso. Os dados continuam neste aparelho; o app tentará novamente sem enviar várias vezes seguidas.',type:'error'});
     } finally {
       syncInFlightRef.current = false;
       if (syncAgainRef.current && !syncBlockedRef.current) {
@@ -447,7 +445,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         }, nextDelay);
       }
     }
-  }, [applyWorkspaceData, user, rememberQuota]);
+  }, [applyWorkspaceData, user]);
 
   performCloudSyncRef.current = performCloudSync;
 
@@ -465,10 +463,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       setUser(currentUser);
 
       if(unsubscribeDoc){unsubscribeDoc();unsubscribeDoc=null;}
-      syncBlockedRef.current=false;syncRetryAttemptRef.current=0;
+      if(reconnectTimerRef.current!==null){clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null;}
       if (currentUser) {
-        const until = cloudQuotaGuard.retryAt(currentUser.uid);
-        if (until) { syncBlockedRef.current = true; setQuotaRetryAt(until); }
+        syncBlockedRef.current=false;
         setSyncStatus('syncing');
         // Display identity comes from Firebase Auth; opening the app does not
         // rewrite a Firestore profile or start the SDK's separate write queue.
@@ -477,7 +474,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           // Fetch user's cloud workspace
           const cloudData = await fetchWorkspaceFromCloud(currentUser.uid);
           if (!isCurrent()) return;
-          
+
           if (cloudData) {
             cloudWorkspaceRef.current = cloudData;
             cloudRevisionRef.current = cloudData.revision || 0;
@@ -493,7 +490,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               setSyncStatus('pending');
               syncTimeoutRef.current = setTimeout(() => {
                 void performCloudSyncRef.current(false);
-              }, AUTO_SYNC_DELAY_MS);
+              }, automaticSyncDelay());
             } else {
               cloudBaseRef.current = createWorkspaceSyncBase(cloudData);
               storeCloudBase(cloudBaseRef.current);
@@ -521,7 +518,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             setSyncStatus(changedDuringUpload ? 'pending' : 'synced');
             if (changedDuringUpload) syncTimeoutRef.current = setTimeout(() => {
               void performCloudSyncRef.current(false);
-            }, AUTO_SYNC_DELAY_MS);
+            }, automaticSyncDelay());
             setLastSyncedAt(new Date());
             setSyncNotification({
               message: `Conta conectada com sucesso! Seus dados cadastrados foram salvos com segurança na nuvem.`,
@@ -531,8 +528,13 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         } catch (err) {
           if (!isCurrent()) return;
           console.warn('Erro ao carregar dados do usuário na nuvem:', err);
-          rememberQuota(currentUser.uid, err, 'read');
           setSyncStatus('error');
+          if (syncFailureKind(err) === 'quota') {
+            setSyncNotification({message:'O Firebase recusou esta consulta por limite de uso. Os dados deste aparelho foram preservados.',type:'error'});
+            retryCloudConnection(err);
+            return;
+          }
+          retryCloudConnection(err);
         }
 
         // Subscribe to real-time changes across devices (Notebook <-> Phone <-> Tablet)
@@ -542,6 +544,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           (updatedData) => {
             if (!isCurrent()) return;
             if (updatedData) {
+              reconnectAttemptRef.current=0;
               cloudWorkspaceRef.current = updatedData;
               const incomingRevision = updatedData.revision || 0;
               if (incomingRevision === cloudRevisionRef.current && !hasLocalChangesRef.current) return;
@@ -560,7 +563,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
                   if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
                   syncTimeoutRef.current = setTimeout(() => {
                     void performCloudSyncRef.current(false);
-                  }, AUTO_SYNC_DELAY_MS);
+                  }, automaticSyncDelay());
                 }
                 return;
               }
@@ -578,11 +581,16 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           (error) => {
             if (!isCurrent()) return;
             console.warn('Erro na sincronização em tempo real:', error);
-            rememberQuota(currentUser.uid, error, 'read');
-            syncBlockedRef.current=syncFailureKind(error)!=='transient';
-            if(syncTimeoutRef.current)clearTimeout(syncTimeoutRef.current);
+            const kind=syncFailureKind(error);
+            if(kind==='quota') {
+              if(unsubscribeDoc){unsubscribeDoc();unsubscribeDoc=null;}
+              retryCloudConnection(error);
+            } else if(kind==='blocked') {
+              syncBlockedRef.current=true;
+              if(syncTimeoutRef.current)clearTimeout(syncTimeoutRef.current);
+            }
             setSyncStatus('error');
-            setSyncNotification({message:error.message,type:'error'});
+            setSyncNotification({message:kind==='quota'?'O Firebase recusou a sincronização por limite de uso. Seus dados locais foram preservados.':error.message,type:'error'});
           }
         );
       } else {
@@ -599,8 +607,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
       unsubscribeAuth();
       if (unsubscribeDoc) unsubscribeDoc();
+      if (reconnectTimerRef.current!==null) { clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null; }
     };
-  }, [applyWorkspaceData, rememberQuota, cloudRetryGeneration, companyLogin, companyOwnerUid]);
+  }, [applyWorkspaceData, retryCloudConnection, cloudRetryGeneration, companyLogin, companyOwnerUid]);
 
   // Alterações ficam salvas localmente na hora e entram em uma fila de envio.
   // Agrupa alterações rápidas e envia após quinze segundos sem novas mudanças.
@@ -626,7 +635,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
 
     syncTimeoutRef.current = setTimeout(() => {
       void performCloudSyncRef.current(false);
-    }, AUTO_SYNC_DELAY_MS);
+    }, automaticSyncDelay());
 
     return () => {
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
@@ -673,6 +682,11 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const handleForceSync = async () => {
     if (!user) {
       handleLoginGoogle();
+      return;
+    }
+    if (!hasLoadedCloudRef.current) {
+      if(reconnectTimerRef.current!==null){clearTimeout(reconnectTimerRef.current);reconnectTimerRef.current=null;}
+      setCloudRetryGeneration(generation=>generation+1);
       return;
     }
     await performCloudSync(true);

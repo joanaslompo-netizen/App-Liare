@@ -164,7 +164,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 </div>
 
                 <p className="text-[11px] text-stone-500">
-                  As alterações são salvas neste aparelho e enviadas automaticamente após 15 segundos sem novas edições. Se quiser, use “Enviar agora”.
+                  As alterações ficam neste aparelho até o envio. O app agrupa edições próximas e, se a nuvem recusar, tenta de novo sem repetir em sequência. Você pode usar “Enviar agora”.
                 </p>
                 {syncStatus === 'syncing' && <p role="status" className="text-xs text-stone-600">
                   Você pode fechar esta janela e continuar usando os dados deste aparelho enquanto a nuvem atualiza em segundo plano.

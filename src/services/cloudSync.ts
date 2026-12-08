@@ -1,7 +1,7 @@
 import { withoutReservations } from '../utils/configurableKits';
 import { createRecordStore, HEAD_ID, LEGACY_ID, WorkspaceRevisionError, canonicalJSON, decodeRecordHead, digest } from './workspaceRecordStore';
 import { firestoreRecordAdapter } from './firestoreRecordAdapter';
-import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { syncFailureKind } from './syncRetryPolicy';
 import { applyFinanceCommand, emptyFinance, validateFinanceData, type FinanceCommand } from "../utils/financeLedger";
 import {
   doc,
@@ -314,10 +314,15 @@ export async function fetchPreviousWorkspaceFromCloud(userId:string):Promise<Wor
 }
 export function subscribeToWorkspace(userId:string,onData:(data:WorkspaceData)=>void,onError?:(error:Error)=>void):Unsubscribe {
   let stopped=false,sequence=0;
-  try { cloudQuotaGuard.assertAllowed(userId,'read'); }
-  catch(error) { queueMicrotask(()=>{if(!stopped)onError?.(error as Error);}); return ()=>{stopped=true;}; }
   let running=false,requested=false;
   let timer:ReturnType<typeof setTimeout>|undefined;
+  const listeners: Unsubscribe[]=[];
+  const stop=()=>{if(stopped)return;stopped=true;sequence++;if(timer!==undefined)clearTimeout(timer);listeners.splice(0).forEach(unsubscribe=>unsubscribe());};
+  const report=(error:Error)=>{
+    if(stopped)return;
+    if(syncFailureKind(error)==='quota')stop();
+    onError?.(error);
+  };
   // Both listeners are needed during cutover: a stale tab must never silently
   // change the legacy workspace behind the new record-based store.
   const refresh=async()=>{
@@ -326,7 +331,7 @@ export function subscribeToWorkspace(userId:string,onData:(data:WorkspaceData)=>
       while(requested&&!stopped){
         requested=false;const current=sequence;
         try{const data=await fetchWorkspaceFromCloud(userId);if(!stopped&&current===sequence&&data)onData(data);}
-        catch(error){if(!stopped&&current===sequence)onError?.(error as Error);}
+        catch(error){if(!stopped&&(current===sequence||syncFailureKind(error)==='quota'))report(error as Error);}
       }
     } finally {running=false;}
   };
@@ -336,7 +341,9 @@ export function subscribeToWorkspace(userId:string,onData:(data:WorkspaceData)=>
     // The two initial snapshots describe one workspace, not two full downloads.
     timer=setTimeout(()=>{timer=undefined;void refresh();},0);
   };
-  const listeners=[HEAD_ID,LEGACY_ID].map(id=>onSnapshot(doc(db,'users',userId,'workspaces',id),async snapshot=>{
+  for(const id of [HEAD_ID,LEGACY_ID]) {
+    if(stopped)break;
+    const unsubscribe=onSnapshot(doc(db,'users',userId,'workspaces',id),async snapshot=>{
     if(snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache||stopped)return;
     try {
       const known=workspaceObservations.get(userId);
@@ -347,14 +354,11 @@ export function subscribeToWorkspace(userId:string,onData:(data:WorkspaceData)=>
         } else if(await digest(snapshot.exists()?snapshot.data():null)===known.legacyDigest)return;
       }
       if(!stopped)schedule();
-    }catch(error){if(!stopped)onError?.(error as Error);}
-  },error=>{if(!stopped)onError?.(error);}));
-  const stop=()=>{stopped=true;sequence++;if(timer!==undefined)clearTimeout(timer);listeners.forEach(unsubscribe=>unsubscribe());};
-  const stopQuotaWatch=cloudQuotaGuard.subscribe(userId,()=>{
-    try { cloudQuotaGuard.assertAllowed(userId,'read'); }
-    catch(error) { stop();onError?.(error as Error); }
-  });
-  return ()=>{stop();stopQuotaWatch();};
+    }catch(error){report(error as Error);}
+  },report);
+    if(stopped)unsubscribe();else listeners.push(unsubscribe);
+  }
+  return stop;
 }
 
 function unionRecords<T extends { id: string }>(local: T[] = [], cloud: T[] = []): T[] {

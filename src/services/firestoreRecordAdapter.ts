@@ -4,7 +4,7 @@ import {
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import {type RecordAdapter,type StoreWrite} from './workspaceRecordStore';
-import { cloudQuotaGuard } from './cloudQuotaGuard';
+import { syncFailureKind } from './syncRetryPolicy';
 /** Immutable record contents may be cached; manifests and the legacy guard never are. */
 export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
   const cache=new Map<string,any>();
@@ -24,10 +24,6 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
     cache.set(id,data);
   };
   const byId=(ids:string[])=>query(records(),where(documentId(),'in',ids));
-  const fromServer=async(units:number,operation:()=>Promise<any>)=>{
-    cloudQuotaGuard.reserveRead(uid,units);
-    try{return await operation();}catch(error){cloudQuotaGuard.record(uid,error,'read');throw error;}
-  };
   const readBatch=async(entries:[string,Request][])=>{
     const ids=entries.map(([id])=>id), found=new Map<string,any>();
     try {
@@ -44,10 +40,10 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
       } catch { /* cache unavailable; use the authoritative server */ }
       const missing=ids.filter(id=>!found.has(id));
       if(missing.length===1){
-        const snap=await fromServer(1,()=>getDocFromServer(ref(missing[0])));
+        const snap=await getDocFromServer(ref(missing[0]));
         if(snap.exists())found.set(missing[0],snap.data());
       }else if(missing.length>1){
-        const snap=await fromServer(missing.length,()=>getDocsFromServer(byId(missing)));
+        const snap=await getDocsFromServer(byId(missing));
         for(const item of snap.docs)found.set(item.id,item.data());
       }
       for(const [id,request] of entries){
@@ -56,17 +52,30 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
       }
     }catch(error){
       for(const [,request] of entries)request.reject(error);
+      return error;
     }
   };
-  const flush=()=>{
-    scheduled=false;
+  const flush=async()=>{
     const batch=[...queued];queued.clear();
     // Stay below the Firestore disjunction limit even if multiple callers
     // arrive together (current, recovery, or immutable delta parents).
-    for(let offset=0;offset<batch.length;offset+=20)void readBatch(batch.slice(offset,offset+20));
+    try {
+      for(let offset=0;offset<batch.length;offset+=20) {
+        const error=await readBatch(batch.slice(offset,offset+20));
+        if(error && syncFailureKind(error)==='quota') {
+          for(const [,request] of batch.slice(offset+20))request.reject(error);
+          for(const request of queued.values())request.reject(error);
+          queued.clear();
+          break;
+        }
+      }
+    } finally {
+      scheduled=false;
+      if(queued.size) { scheduled=true;setTimeout(flush,8); }
+    }
   };
-  const get=async(id:string,transaction?:Transaction):Promise<Entry>=>{
-    if(immutable(id) && cache.has(id))return {data:cache.get(id)};
+  const get=async(id:string,transaction?:Transaction,knownImmutable=cache):Promise<Entry>=>{
+    if(immutable(id) && knownImmutable.has(id))return {data:knownImmutable.get(id)};
     if(!transaction && immutable(id)){
       const existing=pending.get(id);
       if(existing)return existing;
@@ -80,18 +89,20 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
     }
     // Heads and the legacy guard always read directly from the server.
     // Transactions keep their existing revision and ordered read semantics.
-    const snap=await fromServer(1,()=>transaction?transaction.get(ref(id)):getDocFromServer(ref(id)));
+    const snap=await (transaction?transaction.get(ref(id)):getDocFromServer(ref(id)));
     if(!snap.exists())return null;
     const data=snap.data();if(immutable(id))remember(id,data);
     return {data};
   };
   return {get:id=>get(id),transaction:async operation=>{
-    cloudQuotaGuard.assertAllowed(uid,'read');cloudQuotaGuard.assertAllowed(uid,'write');
     for(let attempt=0;;attempt++) {
     let committedWrites:StoreWrite[]=[];
     try{const result=await runTransaction(db,async transaction=>{
     const writes:StoreWrite[]=[];
-    const result=await operation({get:id=>get(id,transaction),set:write=>writes.push(write)});
+    // A concurrent commit may warm the shared cache after this transaction
+    // has read its head. Keep these lookups consistent with the attempt.
+    const knownImmutable=new Map(cache);
+    const result=await operation({get:id=>get(id,transaction,knownImmutable),set:write=>writes.push(write)});
     for(const write of writes)transaction.set(ref(write.id),write.data);
     committedWrites=writes;
     return result;
@@ -99,7 +110,6 @@ export function firestoreRecordAdapter(db:Firestore,uid:string):RecordAdapter {
     for(const write of committedWrites)if(immutable(write.id))remember(write.id,write.data);
     return result;
     }catch(error){
-      cloudQuotaGuard.record(uid,error,'write');
       // The SDK retries RESOURCE_EXHAUSTED by default. Retry only a genuine
       // transaction race here; a daily quota failure gets exactly one attempt.
       if((error as {code?:string})?.code==='aborted' && attempt<2)continue;
