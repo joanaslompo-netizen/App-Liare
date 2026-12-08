@@ -171,7 +171,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {incomingPurchases.slice(0, showPurchases ? undefined : 4).map(purchase => {
             const expected = purchase.expectedDeliveryDate;
             const late = !!expected && expected < today;
-            const items = purchase.items.map(item => item.materialName);
+            const items = purchase.items.filter(item => !item.receivedDate).map(item => item.materialName);
             return <li key={purchase.id}>
               <button type="button" className={rowClass}
                 onClick={() => onOpenPurchase ? onOpenPurchase(purchase.id) : onNavigate('purchases')}>

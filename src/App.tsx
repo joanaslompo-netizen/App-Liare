@@ -924,9 +924,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     return handleFinanceAction(edit ? { ...values, ...edit, type: 'edit_purchase', date: new Date().toLocaleDateString('sv-SE') } : { ...values, type: 'purchase' });
   }, [handleFinanceAction]);
 
-  const handleReceivePurchase = useCallback((purchase: Purchase) =>
+  const handleReceivePurchase = useCallback((purchase: Purchase, itemIds: string[]) =>
     handleFinanceAction({ type: 'receive_purchase', purchaseId: purchase.id,
-      date: new Date().toLocaleDateString('sv-SE'), expectedFingerprint: purchaseFingerprint(purchase) }), [handleFinanceAction]);
+      date: new Date().toLocaleDateString('sv-SE'), expectedFingerprint: purchaseFingerprint(purchase), itemIds }), [handleFinanceAction]);
 
   const handleDeletePurchase = useCallback((id: string) => { if(confirm('Cancelar a compra? Se já entrou no estoque, a entrada será revertida. O histórico será preservado.')) void handleFinanceAction({type:'cancel_purchase',purchaseId:id,date:new Date().toLocaleDateString('sv-SE')}); }, [handleFinanceAction]);
 

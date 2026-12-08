@@ -32,7 +32,7 @@ import { FinancialAccountSelect } from './FinancialAccountSelect';
 import { accountName, cardFirstDueDate, monthlyDueDate } from '../utils/bankAccounts';
 import { allocateCents, cents, money, newId } from '../utils/financeLedger';
 import { SearchableMaterialCombobox } from './SearchableMaterialCombobox';
-import { purchaseFingerprint, purchaseItemId, purchasePaymentState } from '../utils/purchaseEditing';
+import { hasPartialPurchaseReceipt, purchaseFingerprint, purchaseItemId, purchasePaymentState } from '../utils/purchaseEditing';
 
 interface PurchasesViewProps {
   finance?: FinanceData;
@@ -40,7 +40,7 @@ interface PurchasesViewProps {
   materials: Material[];
   suppliers: Supplier[];
   onSavePurchase: (purchase: Purchase, updateStock: boolean, payment?: PurchasePayment, edit?: PurchaseEditOptions) => void | boolean | Promise<boolean>;
-  onReceivePurchase?: (purchase: Purchase) => Promise<boolean>;
+  onReceivePurchase?: (purchase: Purchase, itemIds: string[]) => Promise<boolean>;
   initialPurchaseId?: string | null;
   onDeletePurchase: (id: string) => void;
   onOpenSuppliers?: () => void;
@@ -69,7 +69,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(() => purchases.find(p => p.id === initialPurchaseId) || null);
   const currentDetails = purchases.find(p => p.id === viewingPurchase?.id);
   const [purchaseToReceive, setPurchaseToReceive] = useState<Purchase | null>(null);
-  const showReceivedNotice = () => setNotice('Recebimento registrado. Os materiais entraram no estoque.');
+  const showReceivedNotice = () => setNotice('Recebimento registrado. Os itens selecionados entraram no estoque.');
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState('');
   const [draftError,setDraftError] = useState('');
@@ -103,6 +103,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
     setDraftError('');
   };
   const editPurchase = (purchase: Purchase) => {
+    if (hasPartialPurchaseReceipt(purchase)) return;
     setViewingPurchase(null);
     setEditingPurchase(purchase);
     setActiveDraft(null);
@@ -310,6 +311,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
                           {purchasePendingLabel(p)}
                         </button>
                       ) : <span className="text-xs text-amber-800">{purchasePendingLabel(p)}</span>)}
+                      {!p.cancelledAt && hasPartialPurchaseReceipt(p) && <span className="mt-1 block text-xs text-stone-600">
+                        {p.items.filter(item => !!item.receivedDate).length} de {p.items.length} itens recebidos
+                      </span>}
                       {!p.cancelledAt && p.receivedDate && <span className="text-xs text-green-800">Recebida em {formatDate(p.receivedDate)}</span>}
                     </td>
                     <td className="py-3 px-4 text-stone-500 font-mono text-xs">
@@ -342,9 +346,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        {!p.cancelledAt && <button type="button" onClick={() => editPurchase(p)}
-                          aria-label={`Editar compra de ${p.supplierName}`} title="Editar compra"
-                          className="inline-flex items-center gap-1 p-1.5 text-stone-500 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors">
+                        {!p.cancelledAt && <button type="button" disabled={hasPartialPurchaseReceipt(p)} onClick={() => editPurchase(p)}
+                          aria-label={`Editar compra de ${p.supplierName}`} title={hasPartialPurchaseReceipt(p) ? 'Conclua o recebimento para editar a compra' : 'Editar compra'}
+                          className="inline-flex items-center gap-1 p-1.5 text-stone-500 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors disabled:opacity-45">
                           <Pencil className="w-4 h-4" /><span className="text-xs">Editar</span>
                         </button>}
                         <button
@@ -397,8 +401,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
         <PurchaseReceiptModal
           purchase={purchaseToReceive}
           onClose={() => setPurchaseToReceive(null)}
-          onConfirm={async () => {
-            if (!await onReceivePurchase(purchaseToReceive)) return false;
+          onConfirm={async itemIds => {
+            if (!await onReceivePurchase(purchaseToReceive, itemIds)) return false;
             setPurchaseToReceive(null);
             showReceivedNotice();
             return true;
@@ -414,8 +418,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           finance={finance}
           onClose={() => setViewingPurchase(null)}
           onEdit={() => editPurchase(currentDetails)}
-          onReceive={onReceivePurchase ? async () => {
-            if (await onReceivePurchase(currentDetails)) showReceivedNotice();
+          onReceive={onReceivePurchase ? () => {
+            setViewingPurchase(null);
+            setPurchaseToReceive(currentDetails);
           } : undefined}
         />
       )}
@@ -862,7 +867,9 @@ const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                 <tbody className="divide-y divide-stone-100">
                   {items.map((it, idx) => (
                     <tr key={idx}>
-                      <td className="py-2 px-3 font-medium text-stone-900">{it.materialName}</td>
+                      <td className="py-2 px-3 font-medium text-stone-900">{it.materialName}
+                        {it.receivedDate && <span className="block text-xs text-green-800">Recebido em {formatDate(it.receivedDate)}</span>}
+                      </td>
                       <td className="py-2 px-3 text-right text-stone-600"><input aria-label={`Quantidade do item ${idx + 1}`} type="number" min="0.0001" step="any" value={it.quantity || ''}
                         onChange={event => setItems(previous => previous.map((item, index) => index === idx ? { ...item, quantity: Number(event.target.value) } : item))}
                         className="w-20 rounded-lg border border-stone-300 bg-white p-2 text-right" /> {it.unit}</td>
@@ -1010,20 +1017,23 @@ const purchaseIsPending = (purchase: Purchase) => !purchase.cancelledAt && !!pur
 const purchasePendingLabel = (purchase: Purchase) =>
   purchase.expectedDeliveryDate && purchase.expectedDeliveryDate < localDateString() ? 'Entrega atrasada' : 'Aguardando entrega';
 
-const PurchaseReceiptModal: React.FC<{ purchase: Purchase; onClose: () => void; onConfirm: () => Promise<boolean> }> = ({
+const PurchaseReceiptModal: React.FC<{ purchase: Purchase; onClose: () => void; onConfirm: (itemIds: string[]) => Promise<boolean> }> = ({
   purchase, onClose, onConfirm,
 }) => {
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const pendingIds = purchase.items.flatMap((item, index) => item.receivedDate ? [] : [purchaseItemId(purchase, index)]);
+  const allMarked = pendingIds.length > 0 && selected.length === pendingIds.length;
   const close = () => { if (!busyRef.current) onClose(); };
   const confirmReceipt = async () => {
-    if (busyRef.current) return;
+    if (busyRef.current || !selected.length) return;
     busyRef.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      if (!await onConfirm()) setFailed(true);
+      if (!await onConfirm(selected)) setFailed(true);
     } catch {
       setFailed(true);
     } finally {
@@ -1041,15 +1051,37 @@ const PurchaseReceiptModal: React.FC<{ purchase: Purchase; onClose: () => void; 
         <div className="liare-modal-body space-y-3 px-5 py-4 text-sm text-stone-700">
           <p className="font-semibold text-stone-900">{purchase.supplierName} · {formatDate(purchase.date)} · {formatCurrency(purchase.totalAmount)}</p>
           {purchase.invoiceNumber && <p>NF / pedido: {purchase.invoiceNumber}</p>}
-          <ul className="list-disc space-y-0.5 pl-5">
-            {purchase.items.map((item, index) => <li key={index}>{formatNumber(item.quantity)} {UNIT_SHORT[item.unit]} · {item.materialName}</li>)}
-          </ul>
-          <p>A compra chegou completa? Ao confirmar, os materiais entram no estoque.</p>
+          <p>Marque só os itens que chegaram neste pacote.</p>
+          <fieldset disabled={busy} className="space-y-2">
+            <legend className="sr-only">Itens da compra</legend>
+            {pendingIds.length > 1 && <label className="flex min-h-10 cursor-pointer items-center gap-3 px-1 font-semibold">
+              <input type="checkbox" checked={allMarked} onChange={event => setSelected(event.target.checked ? pendingIds : [])} />
+              Marcar todos os pendentes
+            </label>}
+            {purchase.items.map((item, index) => {
+              const id = purchaseItemId(purchase, index);
+              const label = `${formatNumber(item.quantity)} ${UNIT_SHORT[item.unit]} · ${item.materialName}`;
+              return item.receivedDate ? (
+                <div key={id} className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2">
+                  <p>{label}</p><p className="text-xs font-semibold text-green-800">Recebido em {formatDate(item.receivedDate)}</p>
+                </div>
+              ) : (
+                <label key={id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-stone-200 px-3 py-2">
+                  <input type="checkbox" checked={selected.includes(id)} onChange={event => {
+                    const checked = event.target.checked;
+                    setSelected(previous => checked ? [...previous, id] : previous.filter(value => value !== id));
+                  }} />
+                  {label}
+                </label>
+              );
+            })}
+          </fieldset>
+          <p>Só os itens marcados entram no estoque. A fatura não muda.</p>
           {failed && <p role="alert" className="text-rose-800">Não foi possível registrar o recebimento. Confira o status no histórico antes de tentar de novo.</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2 border-t border-stone-200 bg-stone-50 px-5 py-3">
           <button type="button" autoFocus onClick={close} disabled={busy} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium">Voltar</button>
-          <button type="button" onClick={() => void confirmReceipt()} disabled={busy} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+          <button type="button" onClick={() => void confirmReceipt()} disabled={busy || !selected.length} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
             {busy ? 'Registrando…' : 'Confirmar recebimento'}
           </button>
         </div>
@@ -1059,20 +1091,14 @@ const PurchaseReceiptModal: React.FC<{ purchase: Purchase; onClose: () => void; 
 };
 
 // Details Modal
-const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData; onClose: () => void; onEdit: () => void; onReceive?: () => Promise<void> }> = ({
+const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData; onClose: () => void; onEdit: () => void; onReceive?: () => void }> = ({
   purchase,
   finance,
   onClose,
   onEdit,
   onReceive,
 }) => {
-  const [receiving, setReceiving] = useState(false);
   const pending = purchaseIsPending(purchase);
-  const receive = async () => {
-    if (!onReceive || receiving || !confirm('A compra chegou completa? Confirmar adiciona os materiais ao estoque.')) return;
-    setReceiving(true);
-    try { await onReceive(); } finally { setReceiving(false); }
-  };
   return (
     <ModalFrame onClose={onClose} className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-lg overflow-hidden">
@@ -1122,7 +1148,9 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
                 <tbody className="divide-y divide-stone-100">
                   {purchase.items.map((it, idx) => (
                     <tr key={idx}>
-                      <td className="py-2 px-3 font-medium text-stone-900">{it.materialName}</td>
+                      <td className="py-2 px-3 font-medium text-stone-900">{it.materialName}
+                        {it.receivedDate && <span className="block text-xs text-green-800">Recebido em {formatDate(it.receivedDate)}</span>}
+                      </td>
                       <td className="py-2 px-3 text-right text-stone-600">{formatNumber(it.quantity)} {it.unit}</td>
                       <td className="py-2 px-3 text-right font-bold text-stone-900">{formatCurrency(it.totalPrice)}</td>
                     </tr>
@@ -1152,11 +1180,12 @@ const PurchaseDetailsModal: React.FC<{ purchase: Purchase; finance: FinanceData;
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 px-6 py-3 bg-stone-50 border-t border-stone-200">
-          {pending && onReceive && <button type="button" disabled={receiving} onClick={() => void receive()}
+          {pending && onReceive && <button type="button" onClick={onReceive}
             className="rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">
-            {receiving ? 'Registrando…' : 'Registrar recebimento'}
+            Registrar recebimento
           </button>}
-          {!purchase.cancelledAt && <button type="button" onClick={onEdit} className="mr-2 rounded-lg border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-800">Editar compra</button>}
+          {hasPartialPurchaseReceipt(purchase) && !purchase.cancelledAt && <p className="w-full text-right text-xs text-stone-600">Conclua o recebimento para editar a compra.</p>}
+          {!purchase.cancelledAt && !hasPartialPurchaseReceipt(purchase) && <button type="button" onClick={onEdit} className="mr-2 rounded-lg border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-800">Editar compra</button>}
           <button
             onClick={onClose}
             className="px-4 py-1.5 text-xs font-medium bg-stone-900 text-white rounded-lg hover:bg-stone-800"

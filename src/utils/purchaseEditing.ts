@@ -4,6 +4,10 @@ import { getUnitConversionMultiplier } from './formatters';
 
 export const purchaseFingerprint = (purchase: Purchase) => canonicalJSON(purchase);
 export const purchaseItemId = (purchase: Purchase, index: number) => purchase.items[index].id || `${purchase.id}_item_${index}`;
+export const hasPartialPurchaseReceipt = (purchase: Purchase) => !!purchase.awaitingReceipt && purchase.items.some(item => !!item.receivedDate);
+export const purchaseCostItems = (purchase: Purchase) => purchase.awaitingReceipt
+  ? purchase.items.filter(item => !!item.receivedDate) : purchase.items;
+
 
 export function purchasePaymentState(purchase: Purchase, finance: FinanceData) {
   const bills = finance.bills.filter(bill => bill.purchaseId === purchase.id && !bill.cancelledAt);
@@ -71,9 +75,9 @@ export function correctPurchaseStock(materials: Material[], movements: StockMove
     const otherCost = otherQuantity > 0 ? Math.max(0, material.currentStock * average - retained * oldCost) / otherQuantity : average;
     const nextValue = delta >= 0 ? value + delta * newCost : value - removedOwn * newCost - (-delta - removedOwn) * otherCost;
     const inventoryUnitCost = quantity > 0 ? Math.max(0, nextValue) / quantity : 0;
-    const latest = purchases.filter(row => !row.cancelledAt && !row.awaitingReceipt && row.items.some(item => item.materialId === material.id))
+    const latest = purchases.filter(row => !row.cancelledAt && purchaseCostItems(row).some(item => item.materialId === material.id))
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
-    const latestValue = latest ? aggregate(latest, material) : undefined;
+    const latestValue = latest ? aggregate({ ...latest, items: purchaseCostItems(latest) }, material) : undefined;
     const last = latestValue?.quantity ? latestValue.value / latestValue.quantity : quantity > 0 ? inventoryUnitCost : material.unitCost;
     if (delta) added.push({ id: `purchase_edit_${operationId}_${material.id}`, date, targetId: material.id, type: 'material', quantity: delta,
       reason: receiving ? 'Recebimento de compra' : 'Edição de compra', referenceId: purchase.id, businessUnitCost: newCost });

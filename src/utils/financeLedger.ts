@@ -10,7 +10,7 @@ import { cascadeRecalculateAllProducts, recalculateProductPricing } from './stor
 import { getProductFinancialSplit, getSaleItemFinancialSplit } from './financials';
 import { orderQuantityFingerprint, quantityCorrections, type OrderQuantityCorrectionOptions } from './orderQuantityCorrection';
 import { localDateString } from './localDate';
-import { correctPurchaseStock, preservePurchaseUnits, purchaseFingerprint, purchasePaymentState } from './purchaseEditing';
+import { correctPurchaseStock, hasPartialPurchaseReceipt, preservePurchaseUnits, purchaseCostItems, purchaseFingerprint, purchaseItemId, purchasePaymentState } from './purchaseEditing';
 
 export const emptyFinance = (): FinanceData => ({ version: 1, entries: [], bills: [] });
 export const cents = (value: number) => Math.round((Number.isFinite(value) ? value : 0) * 100);
@@ -89,7 +89,7 @@ export type FinanceCommand =
   | { type: 'refund_order'; saleId: string; amountCents: number; destination: 'credit'|'refund'; date: string; id: string; account: string }
   | ({ type: 'purchase'; purchase: Purchase; updateStock: boolean } & PurchasePayment)
   | ({ type: 'edit_purchase'; purchase: Purchase; updateStock: boolean; operationId: string; expectedFingerprint: string; originalStockApplied?: boolean; date: string } & PurchasePayment)
-  | { type: 'receive_purchase'; purchaseId: string; date: string; expectedFingerprint: string }
+  | { type: 'receive_purchase'; purchaseId: string; date: string; expectedFingerprint: string; itemIds?: string[] }
   | { type: 'cancel_purchase'; purchaseId: string; date: string }
   | { type: 'stock_adjust'; materialId: string; delta: number; date: string; id: string };
 
@@ -380,6 +380,7 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     const previous = next.purchases?.find(purchase => purchase.id === command.purchase.id) || fail('Compra não encontrada.');
     if (previous.edits?.some(edit => edit.id === command.operationId)) return source;
     if (previous.cancelledAt) fail('Compras canceladas permanecem no histórico e não podem ser editadas.');
+    if (hasPartialPurchaseReceipt(previous)) fail('Conclua o recebimento antes de editar uma compra com itens já recebidos.');
     if (!command.operationId || purchaseFingerprint(previous) !== command.expectedFingerprint) fail('Esta compra mudou em outro aparelho. Reabra a compra para conferir a versão atual antes de salvar.');
     requireDate(command.date);
     const originalStockApplied = previous.stockApplied ?? command.originalStockApplied;
@@ -444,18 +445,33 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     const original = next.purchases?.find(p => p.id === command.purchaseId) || fail('Compra não encontrada.');
     if (original.cancelledAt) fail('Esta compra foi cancelada.');
     if (original.receivedDate && original.stockApplied && !original.awaitingReceipt) return source;
-    if (!original.awaitingReceipt || original.stockApplied !== false) fail('Esta compra não está aguardando recebimento.');
+    if (!original.awaitingReceipt || (original.stockApplied !== false && !hasPartialPurchaseReceipt(original))) fail('Esta compra não está aguardando recebimento.');
     if (purchaseFingerprint(original) !== command.expectedFingerprint)
       fail('Esta compra mudou. Confira os itens antes de confirmar o recebimento.');
     requireDate(command.date);
     if (command.date < original.date) fail('O recebimento não pode ser anterior à compra.');
-    if (!original.items.length || original.items.some(item => !Number.isFinite(item.baseQuantity) || item.baseQuantity! <= 0 ||
+    const rows = original.items.map((item, index) => ({ item, id: purchaseItemId(original, index) }));
+    const pending = rows.filter(({ item }) => !item.receivedDate);
+    const requested = command.itemIds ?? pending.map(({ id }) => id);
+    const ids = new Set(requested);
+    const selected = pending.filter(({ id }) => ids.has(id));
+    if (!ids.size || ids.size !== requested.length || selected.length !== ids.size || new Set(selected.map(({ id }) => id)).size !== ids.size)
+      fail('Selecione somente itens desta compra que ainda não foram recebidos.');
+    if (selected.some(({ item }) => !Number.isFinite(item.baseQuantity) || item.baseQuantity! <= 0 ||
       !Number.isFinite(item.landedCost) || item.landedCost! < 0 || !next.materials?.some(m => m.id === item.materialId)))
       fail('Confira os materiais e quantidades da compra antes de dar entrada no estoque.');
-    const purchase = { ...original, awaitingReceipt: false, receivedDate: command.date, stockApplied: true };
+    const complete = selected.length === pending.length;
+    const purchase = { ...original, items: rows.map(({ item, id }) =>
+      !item.receivedDate && ids.has(id) ? { ...item, receivedDate: command.date } : item),
+      awaitingReceipt: !complete,
+      // A partially received purchase is neither fully applied nor unapplied.
+      // Older clients require false to receive and block cancellation when unknown.
+      stockApplied: complete ? true : undefined, ...(complete ? { receivedDate: command.date } : {}) };
     next.purchases = next.purchases!.map(row => row.id === purchase.id ? purchase : row);
+    const receivedBefore = rows.length - pending.length;
     const stock = correctPurchaseStock(next.materials || [], next.stockMovements || [], next.purchases,
-      original, purchase, false, true, `receipt_${purchase.id}`, command.date, true);
+      { ...original, items: [] }, { ...purchase, items: selected.map(({ item }) => item) }, false, true,
+      `receipt_${purchase.id}_batch_${receivedBefore}`, command.date, true);
     next.materials = stock.materials;
     next.stockMovements!.push(...stock.movements);
     next.products = cascadeRecalculateAllProducts(next.materials, next.products);
@@ -464,10 +480,11 @@ export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, comman
     const purchase = next.purchases?.find(p=>p.id===command.purchaseId) || fail('Compra não encontrada.');
     if (purchase.cancelledAt) return source;
     if (activeEntries(finance).some(e=>e.purchaseId===purchase.id)) fail('Estorne os pagamentos da compra no financeiro antes de cancelar.');
-    if (purchase.stockApplied == null) fail('Compra anterior à reforma: confira o estoque e use ajuste com histórico. Não foi presumida uma reversão.');
-    if (purchase.stockApplied) {
+    if (purchase.stockApplied == null && !hasPartialPurchaseReceipt(purchase)) fail('Compra anterior à reforma: confira o estoque e use ajuste com histórico. Não foi presumida uma reversão.');
+    if (purchase.stockApplied || hasPartialPurchaseReceipt(purchase)) {
+      const receivedItems = purchaseCostItems(purchase);
       next.materials = (next.materials || []).map(mat => {
-        const rows=purchase.items.filter(it=>it.materialId===mat.id), qty=rows.reduce((n,it)=>n+(it.baseQuantity||0),0);
+        const rows=receivedItems.filter(it=>it.materialId===mat.id), qty=rows.reduce((n,it)=>n+(it.baseQuantity||0),0);
         if (!qty) return mat;
         if (mat.currentStock < qty) fail('Parte desses materiais já foi consumida. Registre a devolução/ajuste físico em vez de cancelar a entrada.');
         const value=rows.reduce((n,it)=>n+(it.landedCost||0),0), remaining=mat.currentStock-qty;

@@ -201,6 +201,8 @@ export interface Product {
 }
 
 export interface PurchaseItem {
+  /** Data da entrada desta linha, quando recebida separadamente. */
+  receivedDate?: string;
   id?: string;
   baseQuantity?: number;
   landedCost?: number;
