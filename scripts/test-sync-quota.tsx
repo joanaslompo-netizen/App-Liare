@@ -20,6 +20,7 @@ const mocks: Record<string, string> = {
   cloud: `const s=globalThis.__syncQuota;
     export {createWorkspaceSyncBase,mergeWorkspaceData,compactWorkspaceForCloud,CloudSyncConflictError,OrderSyncConflictError} from ${JSON.stringify(resolve('src/services/cloudSync.ts'))};
     export const syncUserProfile=async()=>{s.profiles++;};export const fetchWorkspaceFromCloud=async()=>{s.reads++;if(s.readQuota)throw Object.assign(Error('Free daily read units per project'),{code:'resource-exhausted'});return s.cloud;};
+    export const optimizeWorkspaceRecords=async()=>{throw Error("Unexpected maintenance");};
     export const fetchPreviousWorkspaceFromCloud=async()=>null;export const subscribeToWorkspace=()=>{s.subscriptions++;return ()=>{};};
     export const executeFinanceInCloud=async()=>{throw Error('Unexpected financial operation');};
     export const uploadWorkspaceToCloud=async(_uid,data)=>{s.uploads++;if(s.quota)throw Object.assign(Error('Free daily write units per project: quota exceeded'),{code:'resource-exhausted'});s.cloud={...data,revision:s.cloud.revision+1};return s.cloud;};`,

@@ -20,23 +20,25 @@ async function click(selector: string) { const node = document.querySelector(sel
 async function submit() { const form = document.querySelector('.liare-form-dialog form'); assert(form); await act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))); }
 async function reset() { await act(async () => root.unmount()); root = createRoot(document.querySelector('#root')!); }
 for (const usageType of ['consumable','durable']) {
-  const material = { ...DEFAULT_MATERIALS[0], id: 'test', usageType, currentStock: 13, notes: 'Preservar', legacyData: { value: 42 }, durableDimensions: usageType === 'durable' ? '12 x 5 cm' : undefined, supplierId: 'supplier', supplierName: 'Fornecedor Teste' };
+  const material = { ...DEFAULT_MATERIALS[0], id: 'test', imageUrl:'data:image/png;base64,old', usageType, currentStock: 13, notes: 'Preservar', legacyData: { value: 42 }, durableDimensions: usageType === 'durable' ? '12 x 5 cm' : undefined, supplierId: 'supplier', supplierName: 'Fornecedor Teste' };
   let saved: any;
   await render(<MaterialsView materials={[material as any]} suppliers={[{id:'supplier',name:'Fornecedor Teste',createdAt:'2026-01-01'}]} onSaveMaterial={value => {saved=value;}} onDeleteMaterial={noop} onQuickStockChange={noop} />);
   await click('#btn-edit-material-test');
   assert(document.querySelectorAll('details:not([open])').length > 0);
-  await submit(); assert(saved); assert.equal(saved.currentStock,13); assert.equal(saved.notes,'Preservar'); assert.equal(saved.supplierId,'supplier'); assert.deepEqual(saved.legacyData,material.legacyData);
+  assert.equal(document.querySelector('input[type="file"][accept^="image"], img'),null);
+  await submit(); assert(saved); assert.equal(saved.imageUrl,undefined); assert.equal(saved.currentStock,13); assert.equal(saved.notes,'Preservar'); assert.equal(saved.supplierId,'supplier'); assert.deepEqual(saved.legacyData,material.legacyData);
   if (usageType === 'durable') assert.equal(saved.durableDimensions,material.durableDimensions);
   await reset();
 }
-const product = { ...DEFAULT_PRODUCTS[0], id: 'test', currentStock: 7, minStock: 2, standardStock: 11, notes:'Detalhe salvo', actualPrice:55, isCustomRecipe:true, legacyData:{ value:43 } };
+const product = { ...DEFAULT_PRODUCTS[0], id: 'test', imageUrl:'data:image/png;base64,old', currentStock: 7, minStock: 2, standardStock: 11, notes:'Detalhe salvo', actualPrice:55, isCustomRecipe:true, legacyData:{ value:43 } };
 let savedProduct: any;
 await render(<ProductsView products={[product]} materials={DEFAULT_MATERIALS} defaultHourlyRate={35} defaultFixedCostPercent={10} defaultProfitMargin={45} onSaveProduct={value=>{savedProduct=value;}} onDeleteProduct={noop} onDuplicateProduct={noop} />);
 // As personalizadas ficam fora do catálogo e continuam acessíveis pela área secundária.
 assert.equal(document.querySelector('#btn-edit-product-test'),null);
 await act(async()=>{ const buttons=[...document.querySelectorAll('button')]; buttons.find(button=>button.textContent?.includes('Personalizadas ('))!.click(); });
 await click('#btn-edit-product-test');
-await submit(); assert(savedProduct); for (const field of ['currentStock','minStock','standardStock','notes','actualPrice','isCustomRecipe','legacyData']) assert.deepEqual(savedProduct[field],product[field]);
+assert.equal(document.querySelector('input[type="file"][accept^="image"], img'),null);
+await submit(); assert(savedProduct); assert.equal(savedProduct.imageUrl,undefined); for (const field of ['currentStock','minStock','standardStock','notes','actualPrice','isCustomRecipe','legacyData']) assert.deepEqual(savedProduct[field],product[field]);
 await reset();
 const sale = { id:'order-test',date:'2026-01-01',orderNumber:123,productId:product.id,productName:product.name,quantity:1,unitPrice:55,unitCost:5,totalRevenue:55,totalCost:5,totalProfit:50,customerName:'Cliente Teste',paymentMethod:'PIX',paymentStatus:'pago',deliveryStatus:'entregue',orderType:'pronta_entrega',amountPaid:55,createdAt:'2026-01-01',legacyData:{ value:44 },items:[{id:'row',productId:product.id,productName:product.name,quantity:1,unitPrice:55,unitCost:5,totalCost:5,stockConsumedQuantity:1}] };
 let savedSale:any;

@@ -164,19 +164,6 @@ export const SalesView: React.FC<SalesViewProps> = ({
   const getStockProductId = (item: SaleItem) =>
     item.isCustom ? item.customProductId : item.productId;
 
-  const getSaleImageUrl = (sale: Sale) => {
-    const firstItem = sale.items?.[0];
-    const candidateProductIds = [
-      sale.productId,
-      firstItem?.customProductId,
-      firstItem?.productId,
-    ].filter(Boolean) as string[];
-    const catalogImage = candidateProductIds
-      .map((id) => products.find((product) => product.id === id)?.imageUrl)
-      .find(Boolean);
-    return sale.productImageUrl || firstItem?.productImageUrl || catalogImage;
-  };
-
   const getReservedAcrossOrders = (stockProductId: string) =>
     sales.reduce((total, sale) => {
       if (sale.deliveryStatus === 'entregue' || !sale.items) return total;
@@ -589,7 +576,6 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 {filteredSales.map((sale) => {
                   const isPendingDelivery = sale.deliveryStatus === 'pendente_entrega';
                   const isPendingPayment = isActiveOrder(sale) && sale.paymentStatus === 'pendente_pagamento';
-                  const saleImageUrl = getSaleImageUrl(sale);
                   const invoiceCustomerKey = selectingInvoice ? getInvoiceCustomerKey(sale, customers) : null;
                   const invoiceSelected = selectedInvoiceIds.includes(sale.id);
                   const canSelectInvoice = isActiveOrder(sale) && !!invoiceCustomerKey && (!selectedInvoiceCustomerKey || invoiceCustomerKey === selectedInvoiceCustomerKey);
@@ -624,13 +610,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       {/* Product */}
                       <td className="py-3 px-4 font-semibold text-stone-900">
                         <div className="flex items-center gap-2.5">
-                          {saleImageUrl ? (
-                            <img
-                              src={saleImageUrl}
-                              alt=""
-                              className="w-8 h-8 rounded-lg object-cover border border-stone-200 shrink-0"
-                            />
-                          ) : (
+                          {(
                             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                               <Tag className="w-4 h-4" />
                             </div>
@@ -1067,7 +1047,6 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
           id: `item_0`,
           productId: existingSale.productId,
           productName: existingSale.productName,
-          productImageUrl: existingSale.productImageUrl,
           quantity: existingSale.quantity || 1,
           unitPrice: existingSale.unitPrice,
           unitCost: existingSale.unitCost,
@@ -1439,7 +1418,6 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
         id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         productId: prod.id,
         productName: prod.name,
-        productImageUrl: prod.imageUrl?.startsWith('data:image/') ? undefined : prod.imageUrl,
         quantity: q,
         unitPrice: p,
         originalUnitPrice,
@@ -1567,7 +1545,6 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
       date,
       productId: firstItem.productId,
       productName: summaryProductName,
-      productImageUrl: firstItem.productImageUrl || existingSale?.productImageUrl,
       quantity: totalQuantity,
       unitPrice: totalQuantity > 0 ? totalRevenue / totalQuantity : firstItem.unitPrice,
       unitCost: totalQuantity > 0 ? totalCost / totalQuantity : firstItem.unitCost,
@@ -2229,13 +2206,7 @@ const OrderSaleModal: React.FC<OrderSaleModalProps> = ({
                   return (
                     <div key={itemId} className="p-3 flex flex-wrap sm:flex-nowrap items-center gap-2.5 hover:bg-stone-50/50 transition-colors">
                       <div className="flex items-center gap-2.5 min-w-0 flex-[1_1_240px]">
-                        {item.productImageUrl ? (
-                          <img
-                            src={item.productImageUrl}
-                            alt=""
-                            className="w-8 h-8 rounded-lg object-cover border border-stone-200 shrink-0"
-                          />
-                        ) : (
+                        {(
                           <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                             <Tag className="w-4 h-4" />
                           </div>

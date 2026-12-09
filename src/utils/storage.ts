@@ -126,7 +126,6 @@ export const DEFAULT_MATERIALS: Material[] = [
     minStock: 10,
     supplierId: 'sup_v3',
     supplierName: 'Papelaria Criativa & Adesivos (Papéis para Rótulos em Casa)',
-    imageUrl: 'https://images.unsplash.com/photo-1586075010923-2dd4570fb338?w=400&auto=format&fit=crop&q=80',
     notes: 'Papel vinílico especial para impressora jato de tinta caseira. Alta definição fotográfica, não escorre com gotas de água ou condensação.',
     createdAt: '2026-08-05',
     updatedAt: '2026-09-01',
@@ -248,7 +247,6 @@ export const DEFAULT_MATERIALS: Material[] = [
     minStock: 1000,
     supplierId: 'sup_v1',
     supplierName: 'Ceras & Essências Brasil (Química e Insumos)',
-    imageUrl: 'https://images.unsplash.com/photo-1603006905003-be475563bc59?w=400&auto=format&fit=crop&q=80',
     notes: 'Ponto de fusão 48°C - 52°C. Proporciona topo liso, aveludado e queima lenta sem resíduos tóxicos.',
     createdAt: '2026-08-01',
     updatedAt: '2026-09-05',
@@ -285,7 +283,6 @@ export const DEFAULT_MATERIALS: Material[] = [
     minStock: 40,
     supplierId: 'sup_v1',
     supplierName: 'Ceras & Essências Brasil (Química e Insumos)',
-    imageUrl: 'https://images.unsplash.com/photo-1608571423902-eed4a5ad8108?w=400&auto=format&fit=crop&q=80',
     notes: 'Proporção recomendada: 8% a 10% em relação ao peso da cera. Adicionar a 65°C para não evaporar notas de saída.',
     createdAt: '2026-08-01',
     updatedAt: '2026-09-02',
@@ -426,7 +423,6 @@ export const DEFAULT_MATERIALS: Material[] = [
     minStock: 12,
     supplierId: 'sup_v2',
     supplierName: 'Vidraria & Potes Âmbar Brasil',
-    imageUrl: 'https://images.unsplash.com/photo-1595872240033-90d2382c4187?w=400&auto=format&fit=crop&q=80',
     notes: 'Vidro espesso resistente a choque térmico. Tampa com anel interno de silicone vedante para reter a essência.',
     createdAt: '2026-08-02',
     updatedAt: '2026-09-04',
@@ -444,7 +440,6 @@ export const DEFAULT_MATERIALS: Material[] = [
     minStock: 10,
     supplierId: 'sup_v2',
     supplierName: 'Vidraria & Potes Âmbar Brasil',
-    imageUrl: 'https://images.unsplash.com/photo-1572726729437-3732efed37c1?w=400&auto=format&fit=crop&q=80',
     notes: 'Lata sem emenda com verniz interno protetor. Muito procurada para velas de viagem, lembrancinhas e brindes.',
     createdAt: '2026-08-03',
     updatedAt: '2026-09-01',
@@ -744,7 +739,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Velas em Vidro',
     description: 'Vela perfumada nobre em pote de vidro âmbar 200ml com tampa torneada de madeira pinus. Blend vegetal 100% de cera de coco e 10% de essência pura de lavanda francesa com fava de baunilha. Queima limpa de 30 a 35 horas.',
     isIntermediate: false,
-    imageUrl: 'https://images.unsplash.com/photo-1595872240033-90d2382c4187?w=400&auto=format&fit=crop&q=80',
     items: [
       {
         id: 'ri_f1_1',
@@ -874,7 +868,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Velas em Latas',
     description: 'Vela prática e resistente em lata de alumínio ouro de 90g. Não quebra na mala, perfeita para viagens, brindes corporativos e lembrancinhas de festas.',
     isIntermediate: false,
-    imageUrl: 'https://images.unsplash.com/photo-1572726729437-3732efed37c1?w=400&auto=format&fit=crop&q=80',
     items: [
       {
         id: 'ri_f2_1',
@@ -983,7 +976,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Velas em Vidro',
     description: 'Vela luxo em copo de vidro branco fosco com tampa natural de bambu e pavio duplo de madeira natural. Proporciona queima crepitante com chama alongada e aconchegante.',
     isIntermediate: false,
-    imageUrl: 'https://images.unsplash.com/photo-1506880018603-83d5b814b5a6?w=400&auto=format&fit=crop&q=80',
     items: [
       {
         id: 'ri_f3_1',
@@ -1102,7 +1094,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Wax Melts & Aromatizadores',
     description: 'Tablete de 6 pastilhas de cera vegetal com alta concentração aromática e pétalas botânicas de calêndula para derreter em difusor ou rechaud de cerâmica.',
     isIntermediate: true, // PODE SER VENDIDO AVULSO OU USADO NO KIT!
-    imageUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
     items: [
       {
         id: 'ri_f4_1',
@@ -1181,7 +1172,6 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Kits & Presentes',
     description: 'Conjunto presenteável de alta sofisticação: 1 Vela Âmbar 140g Lavanda & Vanilla + 1 Barra de Wax Melts Flor de Laranjeira, acomodados em caixa cartonada rígida com berço de papel de seda e laço de rami.',
     isIntermediate: false,
-    imageUrl: 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=400&auto=format&fit=crop&q=80',
     items: [
       // PRODUTOS INTEGRAIS COMO SUB-PRODUTOS!
       {
@@ -1551,7 +1541,6 @@ export const DEFAULT_SALES: Sale[] = [
     date: '2026-09-02',
     productId: 'prod_final_1',
     productName: 'Vela Aromática Cera de Coco 140g Pote Âmbar - Lavanda & Vanilla',
-    productImageUrl: 'https://images.unsplash.com/photo-1595872240033-90d2382c4187?w=400&auto=format&fit=crop&q=80',
     quantity: 3,
     unitPrice: 92.00,
     unitCost: 47.61,
@@ -1577,7 +1566,6 @@ export const DEFAULT_SALES: Sale[] = [
     date: '2026-09-04',
     productId: 'prod_final_2',
     productName: 'Vela Travel Tin 90g Ouro Nobre - Alecrim & Capim Limão',
-    productImageUrl: 'https://images.unsplash.com/photo-1572726729437-3732efed37c1?w=400&auto=format&fit=crop&q=80',
     quantity: 2,
     unitPrice: 55.00,
     unitCost: 27.16,
@@ -1603,7 +1591,6 @@ export const DEFAULT_SALES: Sale[] = [
     date: '2026-09-07',
     productId: 'prod_final_3',
     productName: 'Vela Premium Pavio de Madeira 200g - Figo Ambarado & Vanilla',
-    productImageUrl: 'https://images.unsplash.com/photo-1506880018603-83d5b814b5a6?w=400&auto=format&fit=crop&q=80',
     quantity: 2,
     unitPrice: 125.00,
     unitCost: 58.50,
@@ -1629,7 +1616,6 @@ export const DEFAULT_SALES: Sale[] = [
     date: '2026-09-10',
     productId: 'prod_final_4',
     productName: 'Barra de Pastilhas Aromáticas (Wax Melts) 60g - Flor de Laranjeira',
-    productImageUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
     quantity: 6,
     unitPrice: 36.00,
     unitCost: 19.00,
@@ -1655,7 +1641,6 @@ export const DEFAULT_SALES: Sale[] = [
     date: '2026-09-12',
     productId: 'prod_final_5',
     productName: 'Kit Presente Ritual Aconchego (Vela Âmbar + Wax Melts + Caixa Rígida)',
-    productImageUrl: 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=400&auto=format&fit=crop&q=80',
     quantity: 2,
     unitPrice: 175.00,
     unitCost: 90.76,
@@ -1685,7 +1670,6 @@ export const DEFAULT_PRODUCTIONS: Production[] = [
     productId: 'prod_final_1',
     productName: 'Vela Aromática Cera de Coco 140g Pote Âmbar - Lavanda & Vanilla',
     productCategory: 'Velas em Vidro',
-    productImageUrl: 'https://images.unsplash.com/photo-1595872240033-90d2382c4187?w=400&auto=format&fit=crop&q=80',
     isIntermediate: false,
     batchYield: 1,
     batchCount: 8,
@@ -1781,7 +1765,6 @@ export const DEFAULT_PRODUCTIONS: Production[] = [
     productId: 'prod_final_2',
     productName: 'Vela Travel Tin 90g Ouro Nobre - Alecrim & Capim Limão',
     productCategory: 'Velas em Latas',
-    productImageUrl: 'https://images.unsplash.com/photo-1572726729437-3732efed37c1?w=400&auto=format&fit=crop&q=80',
     isIntermediate: false,
     batchYield: 1,
     batchCount: 15,

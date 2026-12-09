@@ -1,15 +1,14 @@
+import { withoutRecordPhotos } from '../services/workspaceRecordStore';
 import { getCategoryMaterialOptions } from '../utils/virtualMaterials';
 import { ModalFrame } from './ModalFrame';
 import { localDateString } from '../utils/localDate';
 import { MoreOptions } from './MoreOptions';
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Plus, 
   Search, 
   Filter, 
   AlertTriangle, 
-  Image as ImageIcon, 
-  Upload, 
   Trash2, 
   Edit2, 
   Check, 
@@ -36,7 +35,6 @@ import {
   calculateUnitCost,
   matchesSearchText
 } from '../utils/formatters';
-import { processImageFile } from '../utils/imageHelper';
 import { estimateMaterialUnitCost, getEmbeddedRecipeLaborCost, getRecipeItemEmbeddedLaborCost } from '../utils/storage';
 import { SearchableMaterialCombobox } from './SearchableMaterialCombobox';
 
@@ -164,7 +162,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({
             Estoque de Materiais & Insumos
           </h2>
           <p className="text-sm text-stone-500 mt-0.5">
-            Gerencie custos por unidade de medida, fotos, fornecedores e alertas de estoque baixo.
+            Gerencie custos por unidade de medida, fornecedores e alertas de estoque baixo.
           </p>
         </div>
 
@@ -380,23 +378,6 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({
                 <div>
                   {/* Card Header with Image and Category */}
                   <div className="flex items-start gap-3.5 p-4 pb-3">
-                    {/* Material Photo or Placeholder */}
-                    <div className="w-16 h-16 rounded-lg bg-stone-100 border border-stone-200 shrink-0 overflow-hidden flex items-center justify-center">
-                      {mat.imageUrl ? (
-                        <img
-                          src={mat.imageUrl}
-                          alt={mat.name}
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="text-stone-400 flex flex-col items-center">
-                          <ImageIcon className="w-6 h-6 stroke-1" />
-                          <span className="text-[9px] mt-0.5 text-stone-400 font-medium uppercase">Foto</span>
-                        </div>
-                      )}
-                    </div>
-
                     {/* Title and Category */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1 mb-1">
@@ -721,10 +702,6 @@ const MaterialModal: React.FC<MaterialModalProps> = ({
   // Supplier
   const [supplierId, setSupplierId] = useState<string>(material?.supplierId || '');
   
-  // Image
-  const [imageUrl, setImageUrl] = useState<string>(material?.imageUrl || '');
-  const [imageLoading, setImageLoading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Notes
   const [notes, setNotes] = useState(material?.notes || '');
@@ -810,20 +787,6 @@ const MaterialModal: React.FC<MaterialModalProps> = ({
   const recipeFinancialCost = recipeFinancialMaterialsCost + recipeFixedCost + parsedRecipeOtherCosts;
   const recipeUnitCost = recipeTotalCost / Math.max(0.0001, parsedRecipeYield || 0);
 
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      setImageLoading(true);
-      const dataUrl = await processImageFile(file);
-      setImageUrl(dataUrl);
-    } catch (err: any) {
-      alert(err.message || 'Erro ao carregar a imagem.');
-    } finally {
-      setImageLoading(false);
-    }
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -860,7 +823,7 @@ const MaterialModal: React.FC<MaterialModalProps> = ({
       .filter(Boolean);
 
     const newOrUpdated: Material = {
-      ...material,
+      ...withoutRecordPhotos(material),
       id: material?.id || `mat_${Date.now()}`,
       name: name.trim(),
       category: finalCategory,
@@ -894,7 +857,6 @@ const MaterialModal: React.FC<MaterialModalProps> = ({
       isPaused: material?.isPaused ?? false,
       supplierId: isMadeInAtelier ? undefined : (supplierId || undefined),
       supplierName: isMadeInAtelier ? undefined : (selectedSupplier ? selectedSupplier.name : undefined),
-      imageUrl: imageUrl || undefined,
       notes: notes.trim() || undefined,
       createdAt: material?.createdAt || localDateString(),
       updatedAt: localDateString(),
@@ -926,55 +888,8 @@ const MaterialModal: React.FC<MaterialModalProps> = ({
 
         {/* Modal Body Form */}
         <form onSubmit={handleSubmit} className="liare-modal-body p-6 space-y-5">
-          {/* Photo & Main identification */}
-          <div className="grid grid-cols-1 sm:grid-cols-[9rem_minmax(0,1fr)] gap-4 sm:gap-5 items-start">
-            {/* Photo upload container */}
-            <div className="shrink-0 w-32 sm:w-36 flex flex-col items-center">
-              <div 
-                onClick={() => fileInputRef.current?.click()}
-                className="w-32 h-32 rounded-xl border-2 border-dashed border-stone-300 hover:border-amber-500 bg-stone-50 cursor-pointer overflow-hidden relative flex flex-col items-center justify-center group transition-all"
-                title="Clique para enviar ou alterar foto"
-              >
-                {imageUrl ? (
-                  <>
-                    <img src={imageUrl} alt="Preview" className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-stone-900/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity text-xs font-medium">
-                      Trocar foto
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-center p-2 text-stone-400 group-hover:text-amber-600">
-                    <Upload className="w-6 h-6 mx-auto mb-1 stroke-1" />
-                    <span className="text-[11px] font-medium block">Adicionar Foto</span>
-                    <span className="text-[9px] text-stone-400 block mt-0.5">JPG / PNG</span>
-                  </div>
-                )}
-                {imageLoading && (
-                  <div className="absolute inset-0 bg-white/80 flex items-center justify-center text-xs text-stone-600">
-                    Processando...
-                  </div>
-                )}
-              </div>
-
-              {imageUrl && (
-                <button
-                  type="button"
-                  onClick={() => setImageUrl('')}
-                  className="text-xs text-rose-600 hover:text-rose-700 mt-2 font-medium"
-                >
-                  Remover foto
-                </button>
-              )}
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleImageFileChange}
-                className="hidden"
-              />
-            </div>
-
+          {/* Main identification */}
+          <div className="grid grid-cols-1 gap-4">
             {/* Name, Category, Classification and Supplier */}
             <div className="w-full">
 <MoreOptions title="Mais opções: tipo de material" defaultOpen={isMadeInAtelier || usageType === 'durable' || materialType === 'for_sale'}>

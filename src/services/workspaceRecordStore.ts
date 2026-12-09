@@ -35,6 +35,17 @@ export const cleanJSON = (value: any): any => {
   if (['string','number','boolean'].includes(typeof value)) return value;
   throw new Error('Tipo de dado não suportado.');
 };
+/** Foto de cadastro não faz parte da base ativa. Não altera arquivos de backup. */
+export function withoutRecordPhotos<T>(data:T):T {
+  if(Array.isArray(data)) {
+    const clean=data.map(withoutRecordPhotos);
+    return (clean.some((v,i)=>v!==data[i])?clean:data) as T;
+  }
+  if(!data || typeof data!=='object' || Object.getPrototypeOf(data)!==Object.prototype) return data;
+  const before=Object.entries(data);
+  const after=before.filter(([key])=>key!=='imageUrl'&&key!=='productImageUrl').map(([key,value])=>[key,withoutRecordPhotos(value)] as const);
+  return (after.length!==before.length||after.some(([,v],i)=>v!==before[i][1])?Object.fromEntries(after):data) as T;
+}
 export const canonicalJSON = (value: any): string => JSON.stringify(sortJSON(cleanJSON(value)));
 function sortJSON(value: any): any {
   if (Array.isArray(value)) return value.map(sortJSON);
@@ -160,7 +171,8 @@ export async function readRecordHead(context:ReadContext,uid:string,head:RecordH
   }
   return data;
 }
-export async function planRecordWrite(uid:string,next:any,current:any,head:RecordHead|null,legacy:any,label:string) {
+export async function planRecordWrite(uid:string,next:any,current:any,head:RecordHead|null,legacy:any,label:string,flattenExisting=false) {
+  next=withoutRecordPhotos(next);
   const split=splitWorkspace(next), now=new Date().toISOString();
   const currentRevision=Number(current?.revision||0), revision=currentRevision+1;
   if(!Number.isSafeInteger(currentRevision)||currentRevision<0)throw new Error('Revisão inválida.');
@@ -170,29 +182,25 @@ export async function planRecordWrite(uid:string,next:any,current:any,head:Recor
   const legacyDigest=head?.legacyDigest||await digest(legacy);
   const entries=await mapLimited(split.values,async value=>{
     const key=refKey(value);
-    return {value,key,hash:await digest(value.value),old:oldRefs.get(key)};
+    const hash=await digest(value.value),old=oldRefs.get(key);
+    // Clean untouched legacy photos only during the explicit maintenance pass.
+    const previous=oldValues.get(key);
+    const cleaned=old && !flattenExisting && old.digest!==hash ? withoutRecordPhotos(previous) : previous;
+    const photoOnly=cleaned!==previous && await digest(cleaned)===hash;
+    return {value,hash,old,keep:!!old&&(!flattenExisting||!old.depth)&&(old.digest===hash||photoOnly)};
   });
-  const changedCount=entries.filter(({old,hash})=>old?.digest!==hash).length;
+  const changedCount=entries.filter(({keep})=>!keep).length;
   const stages=!!(head||legacy) && changedCount+2>MAX_ATOMIC_WRITES;
   const changed:StoreWrite[]=[];
-  const records=await mapLimited(entries,async ({value,key,hash,old}) => {
-    if(old?.digest===hash)return old;
+  const records=await mapLimited(entries,async ({value,hash,old,keep}) => {
+    if(keep && old)return old;
     // Staged IDs can be reused on retry, but cannot collide across competing
     // migrations of the same record with different contents or source backups.
     const keyHash=(await digest(stages?[value.section,value.id,hash,legacyDigest,old?.documentId??null]:[value.section,value.id])).slice(0,32);
     const documentId=`r5_${keyHash}_${revision}`;
     const metadata={userId:uid,version:5,storageSchema:5,updatedAt:now,section:value.section,recordId:value.id};
-    let payload:any={...metadata,value:value.value},depth=0;
-    const previous=oldValues.get(key);
-    if(old && (old.depth||0)<MAX_DELTA_DEPTH && previous && value.value && typeof previous==='object' && typeof value.value==='object' && !Array.isArray(previous) && !Array.isArray(value.value)) {
-      const changes=Object.fromEntries(Object.entries(value.value).filter(([key,item])=>!Object.hasOwn(previous,key)||canonicalJSON(item)!==canonicalJSON(previous[key])));
-      const deletedFields=Object.keys(previous).filter(key=>!Object.hasOwn(value.value,key));
-      const delta={...metadata,encoding:'delta',baseDocumentId:old.documentId,baseDigest:old.digest,depth:(old.depth||0)+1,changes,deletedFields};
-      // Unchanged images and long notes stay in the immutable prior version.
-      if(new TextEncoder().encode(canonicalJSON(delta)).length<new TextEncoder().encode(canonicalJSON(payload)).length*.65){payload=delta;depth=delta.depth;}
-    }
-    changed.push({id:documentId,createOnly:true,data:payload});
-    return {section:value.section,id:value.id,documentId,digest:hash,...(depth?{depth}:{})};
+    changed.push({id:documentId,createOnly:true,data:{...metadata,value:value.value}});
+    return {section:value.section,id:value.id,documentId,digest:hash};
   });
   // Ignore transport timestamps/revision when deciding if business data changed.
   const businessEqual=head && changed.length===0 && recordOrderFingerprint(records)===recordOrderFingerprint(head.records) && canonicalJSON(split.sections)===canonicalJSON(head.sections) && canonicalJSON({...split.header,revision:0,version:0,updatedAt:'',lastModifiedBy:'',userId:uid})===canonicalJSON({...head.header,revision:0,version:0,updatedAt:'',lastModifiedBy:'',userId:uid});
@@ -241,7 +249,7 @@ export function createRecordStore(adapter:RecordAdapter,uid:string) {
   return {
     read:()=>load(adapter),
     previous:()=>load(adapter,true),
-    mutate:async (mutator:(current:any|null)=>any|Promise<any>,expectedRevision?:number,label='Web') => {
+    mutate:async (mutator:(current:any|null)=>any|Promise<any>,expectedRevision?:number,label='Web',flattenExisting=false) => {
       // The normal path still commits in one transaction, including all
       // ordinary order and financial operations.
       const prepared=await adapter.transaction(async context => {
@@ -249,7 +257,7 @@ export function createRecordStore(adapter:RecordAdapter,uid:string) {
       if(current && (expectedRevision===undefined||Number(current.revision||0)!==expectedRevision))throw new WorkspaceRevisionError(current,expectedRevision??-1);
       const next=await mutator(current);
       const legacy=loaded?.head ? null : current;
-      const plan=await planRecordWrite(uid,next,current,loaded?.head||null,legacy,label);
+      const plan=await planRecordWrite(uid,next,current,loaded?.head||null,legacy,label,flattenExisting);
       if(plan.writes.length>MAX_ATOMIC_WRITES) return {staged:true as const,plan,sourceHead:loaded?.head||null};
       // Web transactions require all reads before any write. createOnly checks also
       // make failed/retried migrations incapable of changing preexisting archives.

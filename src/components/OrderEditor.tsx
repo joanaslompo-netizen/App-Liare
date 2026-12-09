@@ -114,7 +114,7 @@ export function OrderEditor({
       id: newId(), productId: '', productName: customName.trim(), isCustom: true,
       quantity: 1, unitPrice: Number(customPrice), unitCost: 0, totalCost: 0, costIncomplete: true,
     } : {
-      id: newId(), productId: selected!.id, productName: selected!.name, productImageUrl: selected!.imageUrl,
+      id: newId(), productId: selected!.id, productName: selected!.name,
       quantity: 1, unitPrice: selected!.actualPrice ?? selected!.suggestedPrice ?? 0,
       unitCost: split!.businessCostPerUnit + split!.laborRemunerationPerUnit,
       unitBusinessCost: split!.businessCostPerUnit, unitLaborRemuneration: split!.laborRemunerationPerUnit,
@@ -179,7 +179,6 @@ export function OrderEditor({
         ...discountFields, discountAmount: discount || undefined, shippingCharged: shippingAmount,
         items: normalized, productId: first.productId,
         productName: normalized.length === 1 ? first.productName : `${first.productName} + ${normalized.length - 1} outro(s)`,
-        productImageUrl: first.productImageUrl, quantity, unitPrice: total / quantity, unitCost: totalCost / quantity,
         subtotalRevenue: subtotal, totalRevenue: total, totalCost, totalBusinessCost, totalLaborRemuneration,
         totalProfit: total - totalBusinessCost, commercialProfit: total - totalBusinessCost - totalLaborRemuneration,
         marginPercent: total > 0 ? (total - totalBusinessCost) / total * 100 : 0,

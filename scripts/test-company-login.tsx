@@ -35,6 +35,7 @@ const mocks: Record<string, string> = {
     const s=globalThis.__cloudStartup;
     export const syncUserProfile=()=>s.profile.promise;
     export const fetchWorkspaceFromCloud=()=>{s.reads++;return s.cloud.promise;};
+    export const optimizeWorkspaceRecords=async()=>{throw Error("Unexpected maintenance");};
     export const fetchPreviousWorkspaceFromCloud=async()=>null;
     export const subscribeToWorkspace=(_uid,onData)=>{s.subscriptions.add(onData);return ()=>s.subscriptions.delete(onData);};
     export const uploadWorkspaceToCloud=async(uid,data)=>{s.writes.push({uid,data:structuredClone(data)});return {...data,revision:1};};

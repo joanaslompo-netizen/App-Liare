@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createRecordStore,HEAD_ID,PREVIOUS_HEAD_ID,ARCHIVE_ID,LEGACY_ID,canonicalJSON,decodeRecordHead,LegacyWorkspaceChangedError,WorkspaceRevisionError,type RecordAdapter} from './workspaceRecordStore';
+import {createRecordStore,HEAD_ID,PREVIOUS_HEAD_ID,ARCHIVE_ID,LEGACY_ID,canonicalJSON,digest,withoutRecordPhotos,decodeRecordHead,LegacyWorkspaceChangedError,WorkspaceRevisionError,type RecordAdapter} from './workspaceRecordStore';
 import {syncFailureKind,retryDelay} from './syncRetryPolicy';
 export class MemoryAdapter implements RecordAdapter {
  docs=new Map<string,any>(); batches:any[][]=[]; fail=false; generation=0;
@@ -19,7 +19,7 @@ const a=new MemoryAdapter(),original=fixture();a.docs.set(LEGACY_ID,structuredCl
 assert.deepEqual((await store.read())!.data,original);assert.equal(a.batches.length,0,'read-only never migrates');
 const migrated=await store.mutate(current=>current,71,'Migração');assert.equal(migrated.revision,72);
 const loaded=(await store.read())!.data;
-for(const key of Object.keys(original).filter(k=>!['revision','updatedAt','lastModifiedBy'].includes(k)))assert.deepEqual(loaded[key],original[key],`roundtrip ${key}`);
+for(const key of Object.keys(original).filter(k=>!['revision','updatedAt','lastModifiedBy'].includes(k)))assert.deepEqual(loaded[key],withoutRecordPhotos(original[key]),`roundtrip ${key}`);
 assert.deepEqual(a.docs.get(LEGACY_ID),original,'original remains untouched');assert.deepEqual(a.docs.get(ARCHIVE_ID),original,'archive exactly preserves legacy');
 assert.deepEqual((await store.previous())!.data,original);
 const changed=structuredClone(loaded);changed.products[4].actualPrice=60;
@@ -136,3 +136,29 @@ await assert.rejects(createRecordStore(superseded,'owner').mutate(()=>local,larg
 assert(!superseded.docs.has(HEAD_ID) && !superseded.docs.has(ARCHIVE_ID),'concurrent legacy changes cancel activation');
 assert.equal(syncFailureKind({code:'resource-exhausted'}),'quota');assert.equal(syncFailureKind(new LegacyWorkspaceChangedError()),'blocked');assert.equal(syncFailureKind({code:'unavailable'}),'transient');assert.equal(syncFailureKind(new Error('Identificador duplicado')),'blocked');assert.deepEqual([1,2,3,4,5,6,7].map(retryDelay),[10000,20000,40000,80000,160000,300000,null]);
 console.log(`PASS armazenamento: migração fiel, original e arquivo preservados, 1 edição = 1 registro, exclusões e histórico, no-op sem escrita, falha atômica, revisão, corrupção e aba antiga bloqueadas. Bytes na edição: ${writeBytes}/${legacyBytes} (${(100*writeBytes/legacyBytes).toFixed(1)}%).`);
+
+// Bulk photo cleanup stages only new records; interruption must not change
+// the live manifest or delete photos from the prior backup.
+const photoAdapter=new InterruptedMigrationAdapter();
+const photoWorkspace={...fixture(),products:Array.from({length:460},(_,i)=>({id:'photo_'+i,name:'Peça '+i,imageUrl:'data:image/png;base64,synthetic',currentStock:i}))};
+const photoRows=await Promise.all(photoWorkspace.products.map(async value=>{
+  const id='r4_'+(await digest(['products',value.id])).slice(0,32)+'_71';
+  photoAdapter.docs.set(id,{userId:'owner',version:4,storageSchema:4,section:'products',recordId:value.id,value});
+  return {section:'products',id:value.id,documentId:id,digest:await digest(value)};
+}));
+const photosOnly={userId:'owner',version:4,storageSchema:4,revision:71,updatedAt:photoWorkspace.updatedAt,lastModifiedBy:'Web',
+  sections:['products'],records:photoRows,legacyDigest:await digest(null),
+  header:{userId:'owner',version:3,revision:71,updatedAt:photoWorkspace.updatedAt,lastModifiedBy:'Web'}};
+photoAdapter.docs.set(HEAD_ID,photosOnly);
+const photoStore=createRecordStore(photoAdapter,'owner');
+const beforePhotos=(await photoStore.read())!.data;
+await assert.rejects(photoStore.mutate(data=>data,71,'Otimização de fichas',true),/Quota/);
+assert.deepEqual((await photoStore.read())!.data,beforePhotos);
+assert(!photoAdapter.docs.has(PREVIOUS_HEAD_ID));
+photoAdapter.interrupt=false;
+await photoStore.mutate(data=>data,71,'Otimização de fichas',true);
+assert.deepEqual((await photoStore.read())!.data.products,withoutRecordPhotos(beforePhotos.products));
+assert.deepEqual((await photoStore.previous())!.data,beforePhotos);
+assert.equal(decodeRecordHead(photoAdapter.docs.get(HEAD_ID),'owner').records.length,460);
+assert(photoAdapter.batches.slice(0,-1).every(batch=>batch.length<=64));
+console.log('PASS bulk image cleanup: interruption preserves the active backup; retry publishes photos-free records and keeps the previous backup.');

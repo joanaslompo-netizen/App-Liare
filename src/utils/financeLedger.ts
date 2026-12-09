@@ -101,7 +101,7 @@ function customDeliveryProduct(sale: Sale, item: SaleItem, id: string, date: str
   const laborCost = item.unitLaborRemuneration ?? 0;
   const materialsCost = item.unitBusinessCost ?? Math.max(0, item.unitCost - laborCost);
   const product: Product = {
-    id, name: item.productName, category: 'Personalizadas', imageUrl: item.productImageUrl,
+    id, name: item.productName, category: 'Personalizadas',
     isIntermediate: false, items: (item.customRecipeItems || []).map(row => ({ ...row })),
     materialsCost, productionTimeMinutes: 0, hourlyRate: 0, laborCost,
     fixedCostPercent: 0, fixedCost: 0, otherCosts: 0, totalCost: materialsCost + laborCost,

@@ -1,5 +1,5 @@
 import { withoutReservations } from '../utils/configurableKits';
-import { createRecordStore, HEAD_ID, LEGACY_ID, WorkspaceRevisionError, canonicalJSON, decodeRecordHead, digest } from './workspaceRecordStore';
+import { createRecordStore, HEAD_ID, LEGACY_ID, WorkspaceRevisionError, canonicalJSON, decodeRecordHead, digest, withoutRecordPhotos } from './workspaceRecordStore';
 import { firestoreRecordAdapter } from './firestoreRecordAdapter';
 import { syncFailureKind } from './syncRetryPolicy';
 import { applyFinanceCommand, emptyFinance, validateFinanceData, type FinanceCommand } from "../utils/financeLedger";
@@ -80,6 +80,7 @@ function sanitizeForFirestore<T>(data: T): T {
 }
 
 function workspaceFromData(data: any): WorkspaceData {
+  data=withoutRecordPhotos(data);
   return {
     finance: data.finance || emptyFinance(), stockMovements: data.stockMovements || [],
     materials: data.materials || [], products: data.products || [], productions: data.productions || [], projects: data.projects || [],
@@ -90,7 +91,12 @@ function workspaceFromData(data: any): WorkspaceData {
   };
 }
 
-const fingerprint = (value: unknown) => JSON.stringify(value === undefined ? '__missing__' : value);
+const fingerprint = (value: unknown) => JSON.stringify(value === undefined ? '__missing__' : withoutRecordPhotos(value));
+const storedFingerprint = (value?: string) => {
+  if(value===undefined) return fingerprint(undefined);
+  if(!/"(?:imageUrl|productImageUrl)":/.test(value)) return value;
+  try { return fingerprint(JSON.parse(value)); } catch { return value; }
+};
 
 function mergeEntityList<T extends { id: string }>(base: Record<string, string>, local: T[] = [], cloud: T[] = []): T[] {
   const localById = new Map(local.map((item) => [item.id, item]));
@@ -104,7 +110,7 @@ function mergeEntityList<T extends { id: string }>(base: Record<string, string>,
   return orderedIds.flatMap((id) => {
     const localItem = localById.get(id);
     const cloudItem = cloudById.get(id);
-    const localChanged = fingerprint(localItem) !== (base[id] ?? fingerprint(undefined));
+    const localChanged = fingerprint(localItem) !== storedFingerprint(base[id]);
 
     // A mudança pendente deste aparelho vence apenas para o registro alterado aqui.
     // Nos demais registros, preservamos a versão mais nova recebida da nuvem.
@@ -163,7 +169,7 @@ export function mergeWorkspaceData(
   const localEntries = new Map((local.finance?.entries || []).map(entry => [entry.id, entry]));
   const cloudSales = new Map(cloud.sales.map(sale => [sale.id, sale]));
   const editedSales: Sale[] = [];
-  const same = (left: unknown, right: unknown) => canonicalJSON(sanitizeForFirestore(left ?? null)) === canonicalJSON(sanitizeForFirestore(right ?? null));
+  const same = (left: unknown, right: unknown) => canonicalJSON(sanitizeForFirestore(withoutRecordPhotos(left ?? null))) === canonicalJSON(sanitizeForFirestore(withoutRecordPhotos(right ?? null)));
   // Reservations are derived from current stock, rather than a competing edit.
   const orderContent = (sale?: Sale) => sale && ({ ...sale, items: sale.items?.map(withoutReservations) });
   const sameOrder = (left?: Sale, right?: Sale) => same(orderContent(left), orderContent(right));
@@ -211,62 +217,8 @@ export function mergeWorkspaceData(
   return merged;
 }
 
-const isEmbeddedImage = (value?: string) =>
-  typeof value === 'string' && value.startsWith('data:image/');
-
-/**
- * Evita repetir a mesma foto Base64 em receitas, pedidos e produções.
- * A foto continua armazenada no produto do catálogo e as telas fazem fallback por productId.
- */
 export function compactWorkspaceForCloud(workspace: WorkspaceData): WorkspaceData {
-  const productImages = new Map(
-    workspace.products
-      .filter((product) => product.imageUrl)
-      .map((product) => [product.id, product.imageUrl as string])
-  );
-
-  const matchesCatalogImage = (imageUrl: string | undefined, productIds: Array<string | undefined>) =>
-    isEmbeddedImage(imageUrl) &&
-    productIds.some((id) => !!id && productImages.get(id) === imageUrl);
-
-  const sales = workspace.sales.map((sale) => {
-    const firstItem = sale.items?.[0];
-    const items = sale.items?.map((item) => {
-      if (!matchesCatalogImage(item.productImageUrl, [item.customProductId, item.productId])) {
-        return item;
-      }
-      const compactItem = { ...item };
-      delete compactItem.productImageUrl;
-      return compactItem;
-    });
-
-    const compactSale: Sale = { ...sale, items };
-    if (
-      matchesCatalogImage(sale.productImageUrl, [
-        sale.productId,
-        firstItem?.customProductId,
-        firstItem?.productId,
-      ])
-    ) {
-      delete compactSale.productImageUrl;
-    }
-    return compactSale;
-  });
-
-  const productions = (workspace.productions || []).map((production) => {
-    if (!matchesCatalogImage(production.productImageUrl, [production.productId])) {
-      return production;
-    }
-    const compactProduction = { ...production };
-    delete compactProduction.productImageUrl;
-    return compactProduction;
-  });
-
-  return {
-    ...workspace,
-    sales,
-    productions,
-  };
+  return withoutRecordPhotos(workspace);
 }
 
 /**
@@ -280,9 +232,17 @@ function recordStore(userId:string) {
   if(!store){store=createRecordStore(firestoreRecordAdapter(db,userId),userId);stores.set(userId,store);}
   return store;
 }
-async function mutateRecords(userId:string,mutator:(current:WorkspaceData|null)=>WorkspaceData,expectedRevision?:number,label='Web') {
-  try { return workspaceFromData(await recordStore(userId).mutate(mutator,expectedRevision,label)); }
-  catch(error){if(error instanceof WorkspaceRevisionError)throw new CloudSyncConflictError(error.cloudData.revision||0,error.expectedRevision,error.cloudData);throw error;}
+async function mutateRecords(userId:string,mutator:(current:WorkspaceData|null)=>WorkspaceData,expectedRevision?:number,label='Web',flattenExisting=false) {
+  try { return workspaceFromData(await recordStore(userId).mutate(mutator,expectedRevision,label,flattenExisting)); }
+  catch(error){if(error instanceof WorkspaceRevisionError)throw new CloudSyncConflictError(error.cloudData.revision||0,error.expectedRevision,workspaceFromData(error.cloudData));throw error;}
+}
+/** Opt-in sweep. The previous manifest and immutable history remain available. */
+export async function optimizeWorkspaceRecords(userId:string,expectedRevision:number):Promise<WorkspaceData> {
+  if(!userId || !Number.isSafeInteger(expectedRevision) || expectedRevision<1)throw new Error('Sincronize este aparelho antes de otimizar as fichas.');
+  return mutateRecords(userId,current=>{
+    if(!current) throw new Error('Nenhum backup foi encontrado na nuvem.');
+    return current;
+  },expectedRevision,'Otimização de fichas',true);
 }
 export async function uploadWorkspaceToCloud(
   userId:string,workspace:WorkspaceData,deviceLabel='Web',expectedRevision?:number

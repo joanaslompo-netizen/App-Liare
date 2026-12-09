@@ -21,7 +21,7 @@ const deferred = () => {
   const promise = new Promise<any>(done => { resolve = done; });
   return { promise, resolve };
 };
-const scenario = { profile: deferred(), cloud: deferred(), reads: 0, baseBuilds: 0, subscriptions: new Set<any>(), auth: new Set<any>() };
+const scenario = { profile: deferred(), cloud: deferred(), reads: 0, baseBuilds: 0, subscriptions: new Set<any>(), auth: new Set<any>(), optimizations: [] as Array<[string,number]>, optimized: null as any };
 (globalThis as any).__cloudStartup = scenario;
 const mocks: Record<string, string> = {
   firebase: `
@@ -36,6 +36,7 @@ const mocks: Record<string, string> = {
     const s=globalThis.__cloudStartup;
     export const syncUserProfile=()=>s.profile.promise;
     export const fetchWorkspaceFromCloud=()=>{s.reads++;return s.cloud.promise;};
+    export const optimizeWorkspaceRecords=async(uid,revision)=>{s.optimizations.push([uid,revision]);return s.optimized;};
     export const fetchPreviousWorkspaceFromCloud=async()=>null;
     export const subscribeToWorkspace=(_uid,onData)=>{s.subscriptions.add(onData);return ()=>s.subscriptions.delete(onData);};
     export const uploadWorkspaceToCloud=async()=>{throw Error('Unexpected write');};
@@ -98,5 +99,26 @@ await act(async () => root.render(<App />));
 await act(async () => root.unmount());
 await act(async () => scenario.cloud.resolve(fixture));
 assert.equal(scenario.subscriptions.size, 0);
+// Exercise the real App button with a mocked cloud, avoiding live quota.
+workspaceStorage.removeItem('atelie_cloud_sync_pending_v1');
+scenario.cloud=deferred();
+const withPhotos={...fixture,revision:10,settings:{...DEFAULT_SETTINGS,atelierName:'Teste imagens'},
+  materials:[{id:'wax',name:'Cera',imageUrl:'data:image/png;base64,unitTest'}]};
+scenario.optimized={...withPhotos,revision:11,materials:[{id:'wax',name:'Cera'}]};
+root=createRoot(document.querySelector('#root')!);
+await act(async()=>root.render(<App />));
+await act(async()=>scenario.cloud.resolve(withPhotos));
+assert(!workspaceStorage.getItem('atelie_workspace_finance_v1')?.includes('data:image/'),'Old photos are not cached in the active workspace');
+assert.equal(scenario.optimizations.length,0,'Opening an old backup does not spend quota on maintenance');
+await click('Configurações');
+await click('Gerenciar conta e sincronização');
+globalThis.confirm=()=>false;
+await click('Otimizar fichas na nuvem');
+assert.equal(scenario.optimizations.length,0,'Cancelling does not start maintenance');
+globalThis.confirm=()=>true;
+await click('Otimizar fichas na nuvem');
+assert.deepEqual(scenario.optimizations,[['test',10]]);
+assert(document.body.textContent?.includes('Fichas otimizadas'));
+await act(async()=>root.unmount());
 console.log('PASS abertura: perfil sem resposta não bloqueia dados, navegação e Fechar funcionam durante espera, resposta tardia preserva edição local, StrictMode e desmontagem não vazam listeners.');
 process.exit(0);

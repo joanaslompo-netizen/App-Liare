@@ -972,13 +972,6 @@ export const CustomerPurchaseHistoryModal: React.FC<CustomerPurchaseHistoryModal
                 const isPendingDelivery = sale.deliveryStatus === 'pendente_entrega';
                 const isPendingPayment = sale.paymentStatus === 'pendente_pagamento';
                 const firstItem = sale.items?.[0];
-                const imageProductId =
-                  (firstItem?.isCustom ? firstItem.customProductId : firstItem?.productId) ||
-                  sale.productId;
-                const saleImageUrl =
-                  sale.productImageUrl ||
-                  firstItem?.productImageUrl ||
-                  products.find((product) => product.id === imageProductId)?.imageUrl;
 
                 return (
                   <div
@@ -987,13 +980,7 @@ export const CustomerPurchaseHistoryModal: React.FC<CustomerPurchaseHistoryModal
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {saleImageUrl ? (
-                          <img
-                            src={saleImageUrl}
-                            alt=""
-                            className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"
-                          />
-                        ) : (
+                        {(
                           <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                             <Tag className="w-5 h-5" />
                           </div>

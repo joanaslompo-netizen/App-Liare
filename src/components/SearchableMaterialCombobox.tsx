@@ -140,14 +140,7 @@ export const SearchableMaterialCombobox: React.FC<SearchableMaterialComboboxProp
       {selectedMaterial && !isOpen ? (
         <div className="flex items-center justify-between p-2.5 bg-amber-50/60 border border-amber-300/80 rounded-xl transition-all shadow-2xs hover:border-amber-400">
           <div className="flex items-center gap-2.5 min-w-0">
-            {selectedMaterial.imageUrl ? (
-              <img
-                src={selectedMaterial.imageUrl}
-                alt={selectedMaterial.name}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-lg object-cover border border-amber-200/80 shrink-0"
-              />
-            ) : (
+            {(
               <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                 <Package className="w-5 h-5" />
               </div>
@@ -285,14 +278,7 @@ export const SearchableMaterialCombobox: React.FC<SearchableMaterialComboboxProp
                         } ${isSelected ? 'bg-amber-100/40' : ''}`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          {mat.imageUrl ? (
-                            <img
-                              src={mat.imageUrl}
-                              alt={mat.name}
-                              referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-lg object-cover border border-stone-200 shrink-0"
-                            />
-                          ) : (
+                          {(
                             <div className="w-9 h-9 rounded-lg bg-stone-100 text-stone-600 flex items-center justify-center shrink-0">
                               <Package className="w-4 h-4 text-stone-500" />
                             </div>

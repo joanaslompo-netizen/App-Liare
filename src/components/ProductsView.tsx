@@ -1,3 +1,4 @@
+import { withoutRecordPhotos } from '../services/workspaceRecordStore';
 import { kitModels, kitOptions, validPackaging } from '../utils/configurableKits';
 import type { KitSlot } from '../types';
 import { estimateMaterialUnitCost, expandVirtualRecipeItems, getCategoryMaterialOptions, getVirtualMaterialRequirements } from '../utils/virtualMaterials';
@@ -9,7 +10,7 @@ import { RecipeCostSummary } from './RecipeCostSummary';
 import { RecipeCard } from './RecipeCard';
 import { calculateRecipePricing, getCatalogRecipeFinancials, getRecipePricing } from '../utils/financials';
 import { inheritRecipe } from '../utils/recipeFamilies';
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Plus, 
   Search, 
@@ -21,7 +22,6 @@ import {
   Trash2, 
   Copy, 
   FileText, 
-  Upload, 
   X, 
   Check, 
   Info, 
@@ -46,7 +46,6 @@ import {
   UNIT_SHORT,
   matchesSearchText
 } from '../utils/formatters';
-import { processImageFile } from '../utils/imageHelper';
 import { SearchableMaterialCombobox } from './SearchableMaterialCombobox';
 import { SearchableProductCombobox } from './SearchableProductCombobox';
 
@@ -1121,7 +1120,6 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
   }, [allProducts, allMaterials, product]);
 
   const [description, setDescription] = useState(product?.description || '');
-  const [imageUrl, setImageUrl] = useState(product?.imageUrl || '');
   const [isFinalProduct, setIsFinalProduct] = useState(product ? !product.isIntermediate : false);
   const [batchYield, setBatchYield] = useState<string>(product?.batchYield ? product.batchYield.toString() : '1');
   const [currentStock, setCurrentStock] = useState<string>(
@@ -1199,7 +1197,6 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
     (parentRecipe?.actualPrice ?? product?.actualPrice)?.toFixed(2) ?? ''
   );
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectMotherRecipe = (id: string) => {
     setParentRecipeId(id);
@@ -1406,17 +1403,6 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
     setItems(items.filter((it) => it.id !== itemId));
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await processImageFile(file);
-      setImageUrl(dataUrl);
-    } catch (err: any) {
-      alert(err.message || 'Erro ao processar a imagem.');
-    }
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const customDisplayName = name.trim();
@@ -1466,7 +1452,7 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
     }
 
     const savedProduct: Product = {
-      ...product,
+      ...withoutRecordPhotos(product),
       id: product?.id || `prod_${Date.now()}`,
       kitSlots: kitEnabled ? kitSlots.map(slot => ({...slot,label:slot.label.trim()})) : undefined,
       parentRecipeId: parentRecipeId || undefined,
@@ -1478,7 +1464,6 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
       fragrance: kitEnabled ? undefined : fragrance.trim() || undefined,
       fragranceMode,
       description: description.trim() || undefined,
-      imageUrl: imageUrl || undefined,
       isIntermediate: !kitEnabled && !isFinalProduct,
       items: items.map((item) => ({
         ...item,
@@ -1566,47 +1551,8 @@ const ProductRecipeModal: React.FC<ProductRecipeModalProps> = ({
               </div>)}
             </>}
           </section>
-          {/* 1. Identification & Photo */}
+          {/* 1. Identification */}
           <div className="flex flex-col sm:flex-row gap-5 items-start">
-            {/* Photo Box */}
-            <div className="shrink-0 w-full sm:w-36 flex flex-col items-center">
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="w-32 h-32 rounded-xl border-2 border-dashed border-stone-300 hover:border-amber-500 bg-stone-50 cursor-pointer overflow-hidden relative flex flex-col items-center justify-center group transition-all"
-                title="Clique para adicionar foto do produto"
-              >
-                {imageUrl ? (
-                  <>
-                    <img src={imageUrl} alt="Preview" className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-stone-900/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-medium transition-opacity">
-                      Trocar foto
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-center p-2 text-stone-400 group-hover:text-amber-600">
-                    <Upload className="w-6 h-6 mx-auto mb-1 stroke-1" />
-                    <span className="text-[11px] font-medium block">Foto da Peça</span>
-                  </div>
-                )}
-              </div>
-              {imageUrl && (
-                <button
-                  type="button"
-                  onClick={() => setImageUrl('')}
-                  className="text-xs text-rose-600 hover:text-rose-700 mt-2 font-medium"
-                >
-                  Remover foto
-                </button>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleImageUpload}
-                className="hidden"
-              />
-            </div>
-
             {/* Product Meta */}
             <div className="flex-1 space-y-3.5 w-full">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2538,13 +2484,6 @@ const FichaTecnicaModal: React.FC<FichaTecnicaModalProps> = ({
         <div className="liare-modal-body p-6 space-y-5 text-stone-800 text-xs">
           {/* Top Banner */}
           <div className="flex gap-4 items-start pb-4 border-b border-stone-200">
-            {product.imageUrl && (
-              <img
-                src={product.imageUrl}
-                alt={product.name}
-                className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
-              />
-            )}
             <div>
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                 {product.category}

@@ -73,6 +73,7 @@ import {
   subscribeToWorkspace, 
   fetchWorkspaceFromCloud, 
   fetchPreviousWorkspaceFromCloud,
+  optimizeWorkspaceRecords,
   mergeWorkspaceData,
   createWorkspaceSyncBase,
   WorkspaceData,
@@ -81,6 +82,7 @@ import {
   CloudSyncConflictError,
   OrderSyncConflictError
 } from './services/cloudSync';
+import { withoutRecordPhotos } from './services/workspaceRecordStore';
 import { CheckCircle2, X, ShoppingBag, Hammer, Package, Tag, LayoutDashboard, Plus, Settings, AlertTriangle, ClipboardList } from 'lucide-react';
 
 const withDefaultDiscountCodes = (incoming: AtelierSettings): AtelierSettings => ({
@@ -124,7 +126,7 @@ const storePendingSync = (pending: boolean) => {
 
 export default function App({companyLogin = false, companyOwnerUid}: {companyLogin?: boolean; companyOwnerUid?: string} = {}) {
   // Load only this workspace’s device cache; a new cache starts empty.
-  const [initialData] = useState(() => loadStoredData());
+  const [initialData] = useState(() => withoutRecordPhotos(loadStoredData()));
   const localStorageLimited = useSyncExternalStore(localStorage.subscribe, localStorage.isLimited, () => false);
 
   const [materials, setMaterials] = useState<Material[]>(initialData.materials);
@@ -242,6 +244,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   workspaceRef.current = workspaceState;
 
   const applyWorkspaceData = useCallback((workspace: WorkspaceData) => {
+    workspace=withoutRecordPhotos(workspace);
     isIncomingCloudSyncRef.current = true;
     workspaceRef.current = workspace;
     saveWorkspaceSnapshot(workspace);
@@ -665,6 +668,42 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       return;
     }
     await performCloudSync(true);
+  };
+
+  const handleOptimizeCloudRecords = async () => {
+    if (!user || syncInFlightRef.current) return;
+    const revision=cloudRevisionRef.current;
+    if (!hasLoadedCloudRef.current || hasLocalChangesRef.current || !revision || !navigator.onLine) {
+      alert('Sincronize as alterações deste aparelho antes de otimizar as fichas.');
+      return;
+    }
+    if (!confirm('Remover as fotos do backup ativo e consolidar as fichas? O backup anterior será preservado. A operação usa cota da nuvem.')) return;
+    syncInFlightRef.current=true;
+    cancelAutomaticSync();
+    setSyncStatus('syncing');
+    try {
+      const optimized=await optimizeWorkspaceRecords(user.uid,revision);
+      if ((cloudRevisionRef.current || 0) <= (optimized.revision || 0)) {
+        cloudWorkspaceRef.current=optimized;
+        cloudRevisionRef.current=optimized.revision;
+        if (!hasLocalChangesRef.current) {
+          cloudBaseRef.current=createWorkspaceSyncBase(optimized);
+          storeCloudBase(cloudBaseRef.current);
+          applyWorkspaceData(optimized);
+        }
+      }
+      setLastSyncedAt(new Date());
+      setSyncStatus(hasLocalChangesRef.current?'pending':'synced');
+      setSyncNotification({message:'Fichas otimizadas. O backup anterior foi preservado.',type:'success'});
+    } catch (error) {
+      setSyncStatus(hasLocalChangesRef.current?'pending':'error');
+      setSyncNotification({message:syncFailureKind(error)==='quota'
+        ?'O Firebase recusou a otimização por limite de uso. Nenhum backup ativo foi substituído.'
+        :'Não foi possível confirmar a otimização. Confira a sincronização antes de tentar de novo.',type:'error'});
+    } finally {
+      syncInFlightRef.current=false;
+      scheduleAutomaticSync();
+    }
   };
 
   const handleImportFromCloud = async () => {
@@ -1189,7 +1228,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       name: item.productName,
       category: 'Personalizadas',
       description: customer?.name ? `Receita personalizada criada para ${customer.name}.` : 'Receita personalizada criada a partir de um pedido.',
-      imageUrl: item.productImageUrl,
       isIntermediate: false,
       items: item.customRecipeItems.map((ri) => ({ ...ri })),
       materialsCost,
@@ -1228,7 +1266,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       productName: item.productName,
       productCategory: 'Personalizadas',
       automaticManufacturing: expanded.automaticManufacturing,
-      productImageUrl: item.productImageUrl,
       isIntermediate: false,
       batchYield: 1,
       batchCount: 1,
@@ -1562,6 +1599,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   // ----------------------------------------------------
   const handleRestoreAllData = useCallback((data: any) => {
     protectCurrentWorkspace();
+    data=withoutRecordPhotos(data);
     setFinance(data.finance || emptyFinance()); setStockMovements(data.stockMovements || []);
     saveWorkspaceSnapshot({ ...workspaceRef.current, ...data, finance: data.finance || emptyFinance(), stockMovements: data.stockMovements || [] });
     if (data.materials) setMaterials(data.materials);
@@ -2116,6 +2154,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         companyLogin={companyLogin}
         onLogout={handleLogout}
         onForceSync={handleForceSync}
+        onOptimizeRecords={handleOptimizeCloudRecords}
         onImportFromCloud={handleImportFromCloud}
         onRestorePreviousBackup={handleRestorePreviousCloudBackup}
         itemCounts={{

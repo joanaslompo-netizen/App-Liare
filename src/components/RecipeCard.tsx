@@ -4,7 +4,7 @@ import type { Product } from '../types';
 import { RecipeCostSummary, type RecipeCostSummaryProps } from './RecipeCostSummary';
 
 type RecipeCardIdentity = Pick<Product, 'name' | 'items' | 'batchYield'> & Partial<Pick<Product,
-  'category' | 'productFamily' | 'fragrance' | 'imageUrl' | 'description' | 'notes'
+  'category' | 'productFamily' | 'fragrance' | 'description' | 'notes'
   | 'isCustomRecipe' | 'isPaused' | 'isIntermediate' | 'sourceCustomerName' | 'productionTimeMinutes'
 >>;
 
@@ -30,18 +30,10 @@ export function RecipeCard({ recipe: p, financials, badge, groupLabel, heading: 
       <div>
         <div className={`flex items-start gap-4 ${compactHeader ? 'p-4 pb-3 sm:px-5' : 'p-5 pb-4'}`}>
           {/* Photo or Icon */}
-          {(!compactHeader || p.imageUrl) && <div className={`rounded-xl bg-stone-100 border border-stone-200 shrink-0 overflow-hidden flex items-center justify-center ${compactHeader ? 'size-12' : 'size-16 sm:size-20'}`}>
-            {p.imageUrl ? (
-              <img
-                src={p.imageUrl}
-                alt={p.name}
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
+          {!compactHeader && <div className={`rounded-xl bg-stone-100 border border-stone-200 shrink-0 overflow-hidden flex items-center justify-center ${compactHeader ? 'size-12' : 'size-16 sm:size-20'}`}>
+            {(
               <div className="text-stone-400 flex flex-col items-center">
                 <ImageIcon className="w-7 h-7 stroke-1" />
-                <span className="text-[10px] mt-0.5 text-stone-400 font-medium">Sem foto</span>
               </div>
             )}
           </div>}

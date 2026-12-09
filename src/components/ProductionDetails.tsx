@@ -264,7 +264,6 @@ interface ViewProductionModalProps {
   product: Product | null;
   materials: Material[];
   products: Product[];
-  imageUrl?: string;
   onClose: () => void;
 }
 
@@ -273,7 +272,6 @@ export const ViewProductionModal: React.FC<ViewProductionModalProps> = ({
   product,
   materials,
   products,
-  imageUrl,
   onClose,
 }) => {
   return (
@@ -309,14 +307,7 @@ export const ViewProductionModal: React.FC<ViewProductionModalProps> = ({
           {/* Main Info */}
           <div className="flex items-start gap-4 p-4 bg-stone-50 rounded-xl border border-stone-200">
             <div className="w-16 h-16 rounded-lg bg-white border border-stone-200 shrink-0 overflow-hidden flex items-center justify-center">
-              {imageUrl ? (
-                <img
-                  src={imageUrl}
-                  alt={production.productName}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
+              {(
                 <ImageIcon className="w-6 h-6 text-stone-400" />
               )}
             </div>

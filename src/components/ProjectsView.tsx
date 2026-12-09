@@ -151,7 +151,6 @@ function ProjectRecipeCard({ line, product, products, materials, onSalePriceChan
     name: product?.name || line.name,
     items: product?.items || line.customRecipeItems || [],
     batchYield: product?.batchYield || line.batchYield,
-    imageUrl: product?.imageUrl,
   };
   const badge = isRecipeSimulation(line) ? 'Simulação' : line.approvedAt ? 'Aprovada' : undefined;
 

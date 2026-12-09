@@ -27,6 +27,7 @@ interface CloudSyncModalProps {
   companyLogin?: boolean;
   onLogout: () => void;
   onForceSync: () => void;
+  onOptimizeRecords?: () => void;
   onImportFromCloud: () => void;
   onRestorePreviousBackup: () => void;
   itemCounts: {
@@ -50,6 +51,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   companyLogin = false,
   onLogout,
   onForceSync,
+  onOptimizeRecords,
   onImportFromCloud,
   onRestorePreviousBackup,
   itemCounts,
@@ -88,14 +90,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
               {/* User Identity Card */}
               <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || 'Usuário'}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-full border-2 border-amber-300 object-cover shrink-0"
-                    />
-                  ) : (
+                  {(
                     <div className="w-12 h-12 rounded-full bg-amber-200 text-amber-900 font-bold flex items-center justify-center text-lg shrink-0">
                       {user.displayName ? user.displayName.charAt(0).toUpperCase() : 'J'}
                     </div>
@@ -189,6 +184,14 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     <History className="w-3.5 h-3.5" />
                     Restaurar backup anterior
                   </button>
+                  {onOptimizeRecords && <button
+                    type="button"
+                    onClick={onOptimizeRecords}
+                    disabled={syncStatus !== 'synced'}
+                    className="px-2.5 py-1.5 text-xs font-semibold text-stone-700 bg-white hover:bg-stone-100 border border-stone-300 rounded-lg disabled:opacity-50"
+                  >
+                    Otimizar fichas na nuvem
+                  </button>}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 pt-1 border-t border-stone-200 text-center">

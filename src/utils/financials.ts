@@ -79,7 +79,6 @@ export const getSaleFinancials = (sale: Sale, products: Product[]): SaleFinancia
   const fallbackItem: SaleItem = {
     productId: sale.productId,
     productName: sale.productName,
-    productImageUrl: sale.productImageUrl,
     quantity: sale.quantity,
     unitPrice: sale.unitPrice,
     unitCost: sale.unitCost,

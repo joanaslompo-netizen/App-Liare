@@ -30,6 +30,7 @@ const mocks: Record<string, string> = {
     export {createWorkspaceSyncBase,mergeWorkspaceData,compactWorkspaceForCloud,CloudSyncConflictError,OrderSyncConflictError} from ${JSON.stringify(resolve('src/services/cloudSync.ts'))};
     export const syncUserProfile=async()=>{};
     export const fetchWorkspaceFromCloud=()=>s.delayedRead || Promise.resolve(s.cloud);
+    export const optimizeWorkspaceRecords=async()=>{throw Error("Unexpected maintenance");};
     export const fetchPreviousWorkspaceFromCloud=async()=>null;
     export const subscribeToWorkspace=(_uid,_data,error)=>{s.errors.add(error);return ()=>s.errors.delete(error);};
     export const executeFinanceInCloud=async()=>{s.financeCalls++;throw Object.assign(Error('Quota limit exceeded. Free daily write units per project'),{code:'resource-exhausted'});};

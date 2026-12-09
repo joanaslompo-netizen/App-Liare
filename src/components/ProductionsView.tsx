@@ -161,7 +161,6 @@ export function ProductionsView({
               product={products.find(p => p.id === viewing.productId) || null}
               materials={materials}
               products={products}
-              imageUrl={viewing.productImageUrl || products.find(p => p.id === viewing.productId)?.imageUrl}
               onClose={back}
             />
             <details className="rounded-xl border border-[#e5dad1] bg-white px-4 py-3 text-sm">

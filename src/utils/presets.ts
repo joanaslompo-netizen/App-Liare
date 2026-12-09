@@ -88,7 +88,6 @@ const PRESET_COSTURA: AtelierPreset = {
       minStock: 80,
       supplierId: 'sup_c1',
       supplierName: 'Tecidos & Cia Brás',
-      imageUrl: 'https://images.unsplash.com/photo-1596461404969-9ae70f2830c1?w=400&auto=format&fit=crop&q=80',
       notes: 'Largura padrão 1,50m. Lavar e passar antes de cortar.',
       createdAt: '2026-08-01',
       updatedAt: '2026-09-01',
@@ -106,7 +105,6 @@ const PRESET_COSTURA: AtelierPreset = {
       minStock: 100,
       supplierId: 'sup_c1',
       supplierName: 'Tecidos & Cia Brás',
-      imageUrl: 'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?w=400&auto=format&fit=crop&q=80',
       notes: 'Ótima sustentação para corpos de bolsas e forros resistentes.',
       createdAt: '2026-08-01',
       updatedAt: '2026-09-01',
@@ -124,7 +122,6 @@ const PRESET_COSTURA: AtelierPreset = {
       minStock: 150,
       supplierId: 'sup_c2',
       supplierName: 'Armarinho & Aviamentos Central',
-      imageUrl: 'https://images.unsplash.com/photo-1544816155-12df9643f363?w=400&auto=format&fit=crop&q=80',
       notes: 'Trilho dourado dente de metal.',
       createdAt: '2026-08-02',
       updatedAt: '2026-08-20',
@@ -223,7 +220,6 @@ const PRESET_COSTURA: AtelierPreset = {
       category: 'Componentes & Insumos',
       description: 'Etiqueta cortada e gravada a laser com logotipo do ateliê para costurar em peças prontas.',
       isIntermediate: true,
-      imageUrl: 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400&auto=format&fit=crop&q=80',
       items: [
         {
           id: 'ri_c1_1',
@@ -308,7 +304,6 @@ const PRESET_COSTURA: AtelierPreset = {
       category: 'Acessórios & Bolsas',
       description: 'Necessaire espaçosa forrada com sarja, zíper metálico reforçado e etiqueta de sintético aplicada.',
       isIntermediate: false,
-      imageUrl: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400&auto=format&fit=crop&q=80',
       items: [
         {
           id: 'ri_c3_1',
@@ -387,7 +382,6 @@ const PRESET_COSTURA: AtelierPreset = {
       category: 'Acessórios & Bolsas',
       description: 'Bolsa de ombro versátil em sarja crua, com bolso interno, etiqueta e alça transversal removível inclusa.',
       isIntermediate: false,
-      imageUrl: 'https://images.unsplash.com/photo-1544816155-12df9643f363?w=400&auto=format&fit=crop&q=80',
       items: [
         {
           id: 'ri_c4_1',
@@ -543,7 +537,6 @@ const PRESET_COSTURA: AtelierPreset = {
       date: '2026-09-02',
       productId: 'prod_c3',
       productName: 'Necessaire Box Floral com Zíper Dourado',
-      productImageUrl: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400&auto=format&fit=crop&q=80',
       quantity: 2,
       unitPrice: 110.00,
       unitCost: 59.95,
@@ -561,7 +554,6 @@ const PRESET_COSTURA: AtelierPreset = {
       date: '2026-09-05',
       productId: 'prod_c4',
       productName: 'Bolsa Tote Sarja com Alça Transversal',
-      productImageUrl: 'https://images.unsplash.com/photo-1544816155-12df9643f363?w=400&auto=format&fit=crop&q=80',
       quantity: 1,
       unitPrice: 210.00,
       unitCost: 113.14,
@@ -579,7 +571,6 @@ const PRESET_COSTURA: AtelierPreset = {
       date: '2026-09-08',
       productId: 'prod_c3',
       productName: 'Necessaire Box Floral com Zíper Dourado',
-      productImageUrl: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400&auto=format&fit=crop&q=80',
       quantity: 1,
       unitPrice: 110.00,
       unitCost: 59.95,
@@ -675,7 +666,6 @@ const PRESET_ENCADERNACAO: AtelierPreset = {
       minStock: 100,
       supplierId: 'sup_p1',
       supplierName: 'Distribuidora de Papéis Especiais',
-      imageUrl: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=400&auto=format&fit=crop&q=80',
       notes: 'Folhas sem brilho de alta gramatura, perfeitas para escrita com caneta tinteiro.',
       createdAt: '2026-08-01',
       updatedAt: '2026-09-01',
@@ -797,7 +787,6 @@ const PRESET_ENCADERNACAO: AtelierPreset = {
       category: 'Papelaria & Cadernos',
       description: 'Caderno costurado à mão com linha encerada, miolo em papel pólen 90g e cantoneiras douradas.',
       isIntermediate: false,
-      imageUrl: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=400&auto=format&fit=crop&q=80',
       items: [
         {
           id: 'ri_p2_1',
@@ -892,7 +881,6 @@ const PRESET_ENCADERNACAO: AtelierPreset = {
       date: '2026-09-04',
       productId: 'prod_p2',
       productName: 'Caderno Artesanal A5 Costura Copta 160 Páginas',
-      productImageUrl: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=400&auto=format&fit=crop&q=80',
       quantity: 2,
       unitPrice: 140.00,
       unitCost: 72.15,
@@ -954,7 +942,6 @@ const PRESET_CROCHE: AtelierPreset = {
       minStock: 100,
       supplierId: 'sup_cr1',
       supplierName: 'Círculo dos Fios & Lãs',
-      imageUrl: 'https://images.unsplash.com/photo-1584992236310-6edddc08acff?w=400&auto=format&fit=crop&q=80',
       notes: 'Cores: Mostarda, Caramelo e Off-white.',
       createdAt: '2026-08-01',
       updatedAt: '2026-09-01',
@@ -1018,7 +1005,6 @@ const PRESET_CROCHE: AtelierPreset = {
       category: 'Amigurumis & Brinquedos',
       description: 'Leãozinho confeccionado em crochê com fio 100% algodão, olhos com trava e enchimento hipoalergênico.',
       isIntermediate: false,
-      imageUrl: 'https://images.unsplash.com/photo-1584992236310-6edddc08acff?w=400&auto=format&fit=crop&q=80',
       items: [
         {
           id: 'ri_cr1_1',
@@ -1107,7 +1093,6 @@ const PRESET_CROCHE: AtelierPreset = {
       date: '2026-09-05',
       productId: 'prod_cr1',
       productName: 'Amigurumi Leãozinho Juba Caramelo (22cm)',
-      productImageUrl: 'https://images.unsplash.com/photo-1584992236310-6edddc08acff?w=400&auto=format&fit=crop&q=80',
       quantity: 1,
       unitPrice: 220.00,
       unitCost: 116.67,

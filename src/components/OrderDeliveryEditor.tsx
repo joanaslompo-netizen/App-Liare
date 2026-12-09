@@ -70,14 +70,13 @@ export function OrderDeliveryEditor({ sale, products = [], onAction, onCompleted
         const checked = count > 0;
         const max = remaining(item);
         const product = products.find(product => product.id === (item.isCustom ? item.customProductId : item.productId));
-        const image = item.productImageUrl || product?.imageUrl;
         const labelId = `${formId}-item-${index}`;
         const invalidQuantity = !Number.isSafeInteger(count) || count < 0 || count > max;
         return <div key={item.id} data-delivery-item={item.id} className={`rounded-xl border p-4 transition-colors ${checked ? 'border-[#cdb4a2] bg-[#faf6f1]' : 'border-[#e5dad1] bg-white'}`}>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex min-w-0 items-center gap-3">
               <input id={`${labelId}-check`} type="checkbox" aria-labelledby={labelId} checked={checked} onChange={() => updateQuantity(item.id!, checked ? '0' : String(max))} className="h-5 w-5 shrink-0 accent-[#a86149]" />
-              {image ? <img src={image} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" /> : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#eee5dd] text-[#a86149]"><Package className="h-5 w-5" /></span>}
+              {<span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#eee5dd] text-[#a86149]"><Package className="h-5 w-5" /></span>}
               <div className="min-w-0"><label id={labelId} htmlFor={`${labelId}-check`} className="cursor-pointer text-sm font-semibold">{item.productName}{product?.fragrance && <span className="mt-0.5 block text-xs font-normal text-[#75665c]">{product.fragrance}</span>}</label><p className="mt-1 text-xs text-[#75665c]">{delivered(item)} de {item.quantity} entregues · <strong className="font-medium">faltam {max}</strong></p></div>
             </div>
             <div className="shrink-0 self-end text-center text-xs text-[#75665c] sm:self-auto">

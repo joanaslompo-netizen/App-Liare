@@ -196,14 +196,7 @@ export const SearchableProductCombobox: React.FC<SearchableProductComboboxProps>
             : 'items-center p-2.5 bg-amber-50/70 border border-amber-300 rounded-xl shadow-2xs hover:border-amber-400'
         }`}>
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            {selectedProduct.imageUrl ? (
-              <img
-                src={selectedProduct.imageUrl}
-                alt={selectedProduct.name}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-lg object-cover border border-amber-200 shrink-0"
-              />
-            ) : (
+            {(
               <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                 <Tag className="w-5 h-5" />
               </div>
@@ -421,14 +414,7 @@ export const SearchableProductCombobox: React.FC<SearchableProductComboboxProps>
                         } ${isSelected ? 'bg-amber-100/40' : ''}`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          {prod.imageUrl ? (
-                            <img
-                              src={prod.imageUrl}
-                              alt={prod.name}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"
-                            />
-                          ) : (
+                          {(
                             <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                               <Tag className="w-5 h-5" />
                             </div>
