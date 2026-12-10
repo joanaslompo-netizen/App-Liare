@@ -47,7 +47,7 @@ import {
 import { formatNumber, getUnitConversionMultiplier, isBirthdayInMonth } from './utils/formatters';
 import { AtelierPreset } from './utils/presets';
 import { HomeView } from './components/HomeView';
-import { MaterialsView } from './components/MaterialsView';
+import { StockView } from './components/StockView';
 import { ProductsView } from './components/ProductsView';
 import { ProjectsView } from './components/ProjectsView';
 import { PurchasesView } from './components/PurchasesView';
@@ -795,6 +795,56 @@ export default function App() {
   }, [products]);
 
   const handleQuickStockChange = useCallback((id: string, delta: number) => { void handleFinanceAction({type:'stock_adjust',materialId:id,delta,date:new Date().toLocaleDateString('sv-SE'),id:crypto.randomUUID()}); }, [handleFinanceAction]);
+
+  const handleInventoryStockSave = useCallback((kind: 'product' | 'material', id: string, quantity: number, monthlyCheck: boolean) => {
+    const date = new Date().toLocaleDateString('sv-SE');
+    if (kind === 'material') {
+      const current = workspaceRef.current.materials.find(item => item.id === id);
+      if (!current) return;
+      const previousQuantity = Number(current.currentStock || 0);
+      setMaterials(previous => previous.map(item => item.id === id ? {
+        ...item,
+        currentStock: quantity,
+        ...(monthlyCheck ? { lastStocktakeAt: date } : {}),
+        updatedAt: date,
+      } : item));
+      if (previousQuantity !== quantity) setStockMovements(previous => [...previous, {
+        id: crypto.randomUUID(), date, targetId: id, type: 'material',
+        quantity: quantity - previousQuantity,
+        reason: monthlyCheck ? 'Conferência geral' : 'Ajuste de estoque',
+        note: `${previousQuantity} → ${quantity}`,
+      }]);
+      return;
+    }
+    const current = workspaceRef.current.products.find(item => item.id === id);
+    if (!current) return;
+    const previousQuantity = Number(current.currentStock || 0);
+    setProducts(previous => previous.map(item => item.id === id ? {
+      ...item,
+      currentStock: quantity,
+      ...(monthlyCheck ? { lastStocktakeAt: date } : {}),
+      updatedAt: date,
+    } : item));
+    if (previousQuantity !== quantity) setStockMovements(previous => [...previous, {
+      id: crypto.randomUUID(), date, targetId: id, type: 'product',
+      quantity: quantity - previousQuantity,
+      reason: monthlyCheck ? 'Conferência geral' : 'Ajuste de estoque',
+      note: `${previousQuantity} → ${quantity}`,
+    }]);
+  }, []);
+
+  const handleToggleMonthlyStocktake = useCallback((kind: 'product' | 'material', id: string, enabled: boolean) => {
+    const date = new Date().toLocaleDateString('sv-SE');
+    if (kind === 'material') {
+      setMaterials(previous => previous.map(item => item.id === id
+        ? { ...item, monthlyStocktakeEnabled: enabled, updatedAt: date }
+        : item));
+      return;
+    }
+    setProducts(previous => previous.map(item => item.id === id
+      ? { ...item, monthlyStocktakeEnabled: enabled, updatedAt: date }
+      : item));
+  }, []);
 
   // Produz um lote de um material feito no ateliê: consome os ingredientes
   // da receita e adiciona o rendimento ao estoque do próprio material.
@@ -1759,9 +1809,10 @@ export default function App() {
         )}
 
         {activeTab === 'materials' && (
-          <MaterialsView
-            stockMovements={stockMovements}
+          <StockView
             materials={materials}
+            products={products}
+            stockMovements={stockMovements}
             defaultHourlyRate={settings.defaultHourlyRate}
             suppliers={suppliers}
             onSaveMaterial={handleSaveMaterial}
@@ -1771,6 +1822,9 @@ export default function App() {
             onOpenPurchaseHistory={() => setActiveTab('purchases')}
             filterLowStockInitial={filterLowStockInitial}
             openNewMaterialSignal={quickNewMaterialSignal}
+            onSaveStock={handleInventoryStockSave}
+            onToggleMonthlyStocktake={handleToggleMonthlyStocktake}
+            onOpenProducts={() => setActiveTab('products')}
           />
         )}
 

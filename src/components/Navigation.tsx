@@ -31,7 +31,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   const tabs = [
     {
       id: 'materials' as NavTab,
-      label: 'Materiais & Estoque',
+      label: 'Estoque',
       icon: Package,
       badge: lowStockCount > 0 ? `${lowStockCount}` : null,
       badgeColor: 'bg-amber-500 text-stone-950 font-bold',
