@@ -1,8 +1,9 @@
 import { DriveBackupPanel } from './DriveBackupPanel';
 import type { WorkspaceData } from '../services/cloudSync';
 import { ModalFrame } from './ModalFrame';
-import { localDateString } from '../utils/localDate';
-import React, { useRef } from 'react';
+import { downloadBackupFile, jsonBackup, localFolderPicker, rememberBackupDirectory, rememberedBackupDirectory, saveBackupInDirectory, type BackupDirectory } from '../services/localBackupFiles';
+import React, { useEffect, useRef, useState } from 'react';
+const enableDriveApi = (import.meta as ImportMeta & {env?:Record<string,string|undefined>}).env?.VITE_LIARE_ENABLE_GOOGLE_DRIVE_OAUTH==='true';
 import { Settings, X, Download, Upload, Cloud, CheckCircle2 } from 'lucide-react';
 import type { User } from '../lib/firebase';
 
@@ -23,18 +24,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   companyLogin = false, isOpen, user, onClose, onRestoreAllData, onOpenCloudSync, allCurrentData, driveMode, onRestoreDrive, onResumeFirebase,
 }) => {
   const fileImportRef = useRef<HTMLInputElement>(null);
+  const lock = useRef(false);
+  const [folder,setFolder]=useState<BackupDirectory|null>(null);
+  const [ready,setReady]=useState(false);
+  const [status,setStatus]=useState('');
+  const [saving,setSaving]=useState(false);
+  useEffect(()=>{
+    if(!isOpen)return;
+    let live=true;
+    setStatus('');
+    setReady(false);
+    if(!localFolderPicker()){setReady(true);return;}
+    void rememberedBackupDirectory().then(dir=>{if(live)setFolder(dir);}).catch(()=>{}).finally(()=>{if(live)setReady(true);});
+    return ()=>{live=false;};
+  },[isOpen]);
   if (!isOpen) return null;
 
-  // Export JSON file
-  const handleExportBackup = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(allCurrentData, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    const dateStr = localDateString();
-    downloadAnchor.setAttribute('download', `backup_atelie_custos_${dateStr}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
+  const chooseBackupFolder=async()=>{
+    const picker=localFolderPicker();
+    if(!picker || lock.current)return;
+    lock.current=true;setSaving(true);setStatus('');
+    try{
+      const dir=await picker({id:'liare-backup',mode:'readwrite'});
+      await rememberBackupDirectory(dir);setFolder(dir);
+      setStatus('Pasta selecionada: '+dir.name+'. As próximas exportações serão gravadas nela.');
+    }catch(e){
+      if(!(e instanceof DOMException && e.name==='AbortError'))setStatus('Não consegui vincular a pasta. Confira se o navegador permite gravar nela.');
+    }finally{lock.current=false;setSaving(false);}
+  };
+  const handleExportBackup = async () => {
+    if(lock.current)return;lock.current=true;setSaving(true);setStatus('');
+    try{
+      if(folder && localFolderPicker()){
+        // Request permission immediately in the user gesture. Never silently
+        // fall back to Downloads after a folder write is denied.
+        if(await folder.requestPermission({mode:'readwrite'})!=='granted')throw new Error('O navegador não autorizou gravar na pasta selecionada.');
+        const backup=jsonBackup(allCurrentData);
+        await saveBackupInDirectory(folder,backup);
+        setStatus('Cópia conferida na pasta '+folder.name+'. Se for uma pasta do Google Drive, aguarde o Drive para computador terminar de enviar antes de trocar de aparelho.');
+      }else{
+        const backup=jsonBackup(allCurrentData);
+        downloadBackupFile(backup);
+        setStatus('Download solicitado. No iPhone, confira em Arquivos → Downloads. Se não aparecer, tente Salvar em Arquivos.');
+      }
+    }catch(e){setStatus(e instanceof Error?e.message:'Não consegui exportar o backup.');}
+    finally{lock.current=false;setSaving(false);}
+  };
+  const saveWithSystemShare=async()=>{
+    if(lock.current)return;
+    lock.current=true;setSaving(true);setStatus('');
+    try{
+      const file=jsonBackup(allCurrentData);
+      if(!navigator.canShare?.({files:[file]})){
+        downloadBackupFile(file);setStatus('O navegador abriu o download. Confira em Arquivos → Downloads.');
+        return;
+      }
+      await navigator.share({files:[file]});
+      setStatus('Confira o JSON no local que você escolheu em Arquivos.');
+    }catch(e){
+      if(!(e instanceof DOMException && e.name==='AbortError'))setStatus('Não foi possível abrir Salvar em Arquivos. Use Exportar Backup (JSON).');
+    }finally{lock.current=false;setSaving(false);}
   };
 
   // Import JSON backup
@@ -77,7 +126,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="liare-modal-body p-6 space-y-5 text-xs">
-          {onRestoreDrive && <DriveBackupPanel workspace={allCurrentData} restore={onRestoreDrive} active={!!driveMode} />}
+          {enableDriveApi && onRestoreDrive && <DriveBackupPanel workspace={allCurrentData} restore={onRestoreDrive} active={!!driveMode} />}
           {driveMode && <div className="space-y-2 rounded-xl border border-stone-200 p-4">
             <strong>Firebase pausado neste aparelho</strong>
             <p>Os dados operacionais ficam no aparelho e são transferidos pelos botões do Drive. O login da empresa não muda.</p>
@@ -129,13 +178,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Backup
             </h4>
             <p className="text-[11px] text-stone-500">
-              Baixe uma cópia dos dados deste aparelho ou restaure um arquivo JSON.
+              Exporte uma cópia dos dados deste aparelho ou restaure um arquivo JSON.
+              {folder && <strong className="block">Destino da exportação: {folder.name}</strong>}
             </p>
 
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleExportBackup}
+                disabled={saving || !ready}
+                onClick={() => void handleExportBackup()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg font-medium text-xs shadow-2xs"
               >
                 <Download className="w-3.5 h-3.5 text-stone-600" />
@@ -151,6 +202,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>Importar Backup</span>
               </button>
 
+              {!!localFolderPicker() && <button type="button" disabled={saving || !ready} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white" onClick={()=>void chooseBackupFolder()}>{folder?'Trocar pasta de backup':'Escolher pasta de backup'}</button>}
+              {!!folder && <button type="button" disabled={saving || !ready} className="px-3 py-1.5 underline" onClick={async()=>{try{await rememberBackupDirectory(null);setFolder(null);setStatus('A próxima exportação voltará a usar o download do navegador.');}catch{setStatus('Não consegui remover a pasta selecionada.');}}}>Usar Downloads</button>}
+              {typeof navigator.share==='function' && <button type="button" disabled={saving} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white" onClick={()=>void saveWithSystemShare()}>Salvar em Arquivos</button>}
               <input
                 ref={fileImportRef}
                 type="file"
@@ -159,6 +213,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="hidden"
               />
             </div>
+            <p role="status" aria-live="polite">{saving ? "Preparando backup…" : status}</p>
           </div>
 
         </div>
