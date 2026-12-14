@@ -1,3 +1,5 @@
+import { DriveBackupPanel } from './DriveBackupPanel';
+import type { WorkspaceData } from '../services/cloudSync';
 import { ModalFrame } from './ModalFrame';
 import { localDateString } from '../utils/localDate';
 import React, { useRef } from 'react';
@@ -11,11 +13,14 @@ interface SettingsModalProps {
   onClose: () => void;
   onRestoreAllData: (data: any) => void;
   onOpenCloudSync: () => void;
+  driveMode?: boolean;
+  onRestoreDrive?: (workspace: WorkspaceData) => Promise<void>;
+  onResumeFirebase?: () => void;
   allCurrentData: any;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
-  companyLogin = false, isOpen, user, onClose, onRestoreAllData, onOpenCloudSync, allCurrentData,
+  companyLogin = false, isOpen, user, onClose, onRestoreAllData, onOpenCloudSync, allCurrentData, driveMode, onRestoreDrive, onResumeFirebase,
 }) => {
   const fileImportRef = useRef<HTMLInputElement>(null);
   if (!isOpen) return null;
@@ -72,7 +77,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="liare-modal-body p-6 space-y-5 text-xs">
+          {onRestoreDrive && <DriveBackupPanel workspace={allCurrentData} restore={onRestoreDrive} active={!!driveMode} />}
+          {driveMode && <div className="space-y-2 rounded-xl border border-stone-200 p-4">
+            <strong>Firebase pausado neste aparelho</strong>
+            <p>Os dados operacionais ficam no aparelho e são transferidos pelos botões do Drive. O login da empresa não muda.</p>
+            <button type="button" className="underline" onClick={onResumeFirebase}>Voltar à sincronização Firebase</button>
+          </div>}
           {/* Cloud Sync Section */}
+          {!driveMode &&
           <div className="bg-stone-900 text-white p-4 rounded-xl space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -110,6 +122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
 
+          }
           {/* Backup & Data Section */}
           <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-200/70 space-y-2.5">
             <h4 className="font-bold text-amber-950 uppercase tracking-wider text-[11px]">

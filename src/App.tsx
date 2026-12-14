@@ -93,6 +93,7 @@ const withDefaultDiscountCodes = (incoming: AtelierSettings): AtelierSettings =>
       : (DEFAULT_SETTINGS.discountCodes || []),
 });
 
+const DRIVE_ONLY_KEY = 'atelie_drive_only_v1';
 const CLOUD_SYNC_PENDING_KEY = 'atelie_cloud_sync_pending_v1';
 const CLOUD_SYNC_BASE_KEY = 'atelie_cloud_sync_base_v1';
 const CLOUD_SYNC_RECOVERY_KEY = 'atelie_cloud_sync_recovery_v1';
@@ -156,6 +157,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [projects, setProjects] = useState<ProductionProject[]>(initialData.projects || []);
 
   // Cloud Sync & Auth State
+  const [driveMode, setDriveMode] = useState(localStorage.getItem(DRIVE_ONLY_KEY) === 'true');
+  const driveOnlyRef = useRef(driveMode);
   const [user, setUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('offline');
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
@@ -188,13 +191,13 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     syncTimeoutRef.current = null;
   }, []);
   const scheduleAutomaticSync = useCallback(() => {
-    if (!hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current || syncTimeoutRef.current !== null) return;
+    if (driveOnlyRef.current || !hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current || syncTimeoutRef.current !== null) return;
     // Start a batch at the first change; subsequent edits must not postpone it.
     const now = Date.now();
     if (!nextAutomaticAtRef.current) nextAutomaticAtRef.current = now + AUTO_SYNC_INTERVAL_MS;
     syncTimeoutRef.current = setTimeout(() => {
       syncTimeoutRef.current = null;
-      if (!hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current) return;
+      if (driveOnlyRef.current || !hasLocalChangesRef.current || syncBlockedRef.current || syncInFlightRef.current) return;
       if (hasLoadedCloudRef.current) void performCloudSyncRef.current(false);
       else setCloudRetryGeneration(generation => generation + 1);
     }, Math.max(0, nextAutomaticAtRef.current - now));
@@ -339,7 +342,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, [syncNotification]);
 
   const performCloudSync = useCallback(async (showFeedback = false) => {
-    if (!user || !hasLoadedCloudRef.current) return;
+    if (driveOnlyRef.current || !user || !hasLoadedCloudRef.current) return;
     if (!hasLocalChangesRef.current) {
       if (showFeedback) setSyncNotification({ message: 'Não há alterações locais para enviar.', type: 'info' });
       return;
@@ -463,7 +466,12 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       const currentUser = !companyLogin || (authenticatedUser && authenticatedUser.uid === companyOwnerUid &&
         authenticatedUser.providerData.some(provider => provider.providerId === 'password')) ? authenticatedUser : null;
       const generation = ++authGeneration;
-      const isCurrent = () => !disposed && generation === authGeneration;
+      const isCurrent = () => !disposed && generation === authGeneration && !driveOnlyRef.current;
+      if (driveOnlyRef.current) {
+        setUser(null);
+        setSyncStatus('offline');
+        return;
+      }
       setUser(currentUser);
 
       if(unsubscribeDoc){unsubscribeDoc();unsubscribeDoc=null;}
@@ -596,7 +604,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       unsubscribeAuth();
       if (unsubscribeDoc) unsubscribeDoc();
     };
-  }, [applyWorkspaceData, cancelAutomaticSync, retryCloudConnection, scheduleAutomaticSync, cloudRetryGeneration, companyLogin, companyOwnerUid]);
+  }, [applyWorkspaceData, cancelAutomaticSync, retryCloudConnection, scheduleAutomaticSync, cloudRetryGeneration, companyLogin, companyOwnerUid, driveMode]);
 
   // Alterações ficam salvas localmente na hora e entram em uma fila de envio.
   // Envia em lotes após 30 minutos, apenas se houver alterações pendentes.
@@ -1615,6 +1623,34 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     if (data.projects) setProjects(data.projects);
   }, []);
 
+  const handleRestoreDrive = useCallback(async (data: WorkspaceData) => {
+    if(syncInFlightRef.current || financeLock.current) throw new Error('Aguarde a operação em andamento antes de importar.');
+    const original=workspaceRef.current;
+    const recovery=await localStorage.setItemDurably(CLOUD_SYNC_RECOVERY_KEY, JSON.stringify({savedAt:new Date().toISOString(),workspace:original}));
+    if(!recovery)throw new Error('Não consegui proteger os dados deste aparelho. O backup não foi importado.');
+    if(syncInFlightRef.current || financeLock.current || workspaceRef.current!==original) throw new Error('O app foi atualizado enquanto o backup era conferido. Tente novamente.');
+    const stored=await localStorage.setItemDurably(DRIVE_ONLY_KEY,'true');
+    if(!stored)throw new Error('Não consegui salvar o modo Drive neste aparelho. Os dados não foram substituídos.');
+    driveOnlyRef.current=true;
+    cancelAutomaticSync();
+    setDriveMode(true);
+    setUser(null);
+    setSyncStatus('offline');
+    const safe = withoutRecordPhotos(data);
+    if(!await localStorage.setItemDurably('atelie_workspace_finance_v1',JSON.stringify(safe)))
+      throw new Error('A importação não pôde ser gravada neste aparelho. A cópia de segurança foi mantida.');
+    applyWorkspaceData(safe);
+    hasLocalChangesRef.current=true;
+    storePendingSync(true);
+  }, [applyWorkspaceData,cancelAutomaticSync]);
+
+  const handleResumeFirebase = useCallback(async () => {
+    if(!confirm('Voltar a carregar e sincronizar com o Firebase neste aparelho? O Drive não mescla dados com o Firebase.'))return;
+    if(!await localStorage.setItemDurably(DRIVE_ONLY_KEY,'false')) {alert('Não foi possível alterar a configuração neste aparelho.');return;}
+    driveOnlyRef.current=false;
+    setDriveMode(false);
+  }, []);
+
   const handleSelectPreset = useCallback((preset: AtelierPreset) => {
     setMaterials(preset.materials);
     setProducts(preset.products);
@@ -2127,6 +2163,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         user={user}
         onClose={() => setIsSettingsOpen(false)}
         onRestoreAllData={handleRestoreAllData}
+        driveMode={driveMode}
+        onRestoreDrive={handleRestoreDrive}
+        onResumeFirebase={handleResumeFirebase}
         onOpenCloudSync={() => setIsCloudSyncOpen(true)}
         allCurrentData={{
           materials,
