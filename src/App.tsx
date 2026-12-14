@@ -55,6 +55,7 @@ import { SalesView } from './components/SalesView';
 import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
+import { WixOrdersView } from './components/WixOrdersView';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
 import { ExampleSelectorModal } from './components/ExampleSelectorModal';
@@ -93,6 +94,7 @@ const withDefaultDiscountCodes = (incoming: AtelierSettings): AtelierSettings =>
       : (DEFAULT_SETTINGS.discountCodes || []),
 });
 
+const wixOrdersOnly = (import.meta as ImportMeta & {env?:Record<string,string|undefined>}).env?.VITE_LIARE_WIX_ORDERS_ACTIVE === 'true';
 const DRIVE_ONLY_KEY = 'atelie_drive_only_v1';
 const CLOUD_SYNC_PENDING_KEY = 'atelie_cloud_sync_pending_v1';
 const CLOUD_SYNC_BASE_KEY = 'atelie_cloud_sync_base_v1';
@@ -148,6 +150,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [stockMovements, setStockMovements] = useState<StockMovement[]>(initialData.stockMovements || []);
   const [financeBusy, setFinanceBusy] = useState(false);
   const financeLock = useRef(false);
+  const [focusedWixOrderId, setFocusedWixOrderId] = useState('');
   const [workflowSaleId, setWorkflowSaleId] = useState<string | null>(null);
   const [workflowFocus, setWorkflowFocus] = useState<OrderFocus>('overview');
   const orderReturnScroll = useRef(0);
@@ -278,6 +281,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, []);
 
   const handleFinanceAction = useCallback(async (command: FinanceCommand): Promise<boolean> => {
+    if (wixOrdersOnly && (command.type === 'save_order' || command.type === 'consignment_check')) {
+      alert('Os pedidos são registrados na Wix. Nenhuma venda foi criada no app.');
+      return false;
+    }
     // Creating and editing an order use the same durable local save. The cloud
     // merge refuses competing order/history changes before its revisioned commit.
     if (command.type === 'save_order') {
@@ -1497,6 +1504,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, [handleFinanceAction]);
 
   const openOrderDetail = useCallback((id: string, focus: OrderFocus = 'overview', keepReportOpen = false) => {
+    if (wixOrdersOnly && id.startsWith('wix:')) {
+      setFocusedWixOrderId(id.slice(4));setWorkflowSaleId(null);setActiveTab('sales');window.scrollTo(0,0);return;
+    }
     const consignment = workspaceRef.current.sales.find(sale => sale.id === id)?.consignmentLocationId;
     if (consignment && !keepReportOpen) { setWorkflowSaleId(null); setConsignmentInitialLocation(consignment); setActiveTab('consignments'); setIsQuickMoreOpen(false); window.scrollTo(0,0); return; }
     orderReturnScroll.current = window.scrollY;
@@ -1773,7 +1783,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             materials={materials}
             products={products}
             purchases={purchases}
-            sales={displaySales}
+            sales={wixOrdersOnly ? [] : displaySales}
             todos={todos}
             onUpdateTodos={setTodos}
             onNavigate={(tab, filter) => {
@@ -1793,7 +1803,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             onOpenNewMaterial={() => {
               setActiveTab('materials');
             }}
-            onOpenNewSale={() => {
+            wixOrdersOnly={wixOrdersOnly}
+            onOpenNewSale={wixOrdersOnly ? undefined : () => {
               setCustomerForNewSale(null);
               setSalesInitialFilter('all');
               setQuickNewSaleSignal(value => value + 1);
@@ -1910,7 +1921,11 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           />
         )}
 
-        {activeTab === 'sales' && (
+        {activeTab === 'sales' && wixOrdersOnly && <WixOrdersView products={products} materials={materials} projects={projects} initialOrderId={focusedWixOrderId}
+          onSaveProject={project=>{handleSaveProject(project);setInitialProjectId(project.id);setActiveTab('projects');window.scrollTo(0,0);}}
+          onOpenProject={id=>{setInitialProjectId(id);setActiveTab('projects');window.scrollTo(0,0);}}
+        />}
+        {activeTab === 'sales' && !wixOrdersOnly && (
           <SalesView
             finance={finance}
             settings={settings}
@@ -1948,7 +1963,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             finance={finance}
             onOpenFinance={() => setActiveTab('finance')}
             onDeleteCustomer={handleDeleteCustomer}
-            onNavigateToNewOrderWithCustomer={handleCreateSaleForCustomer}
+            onNavigateToNewOrderWithCustomer={wixOrdersOnly ? undefined : handleCreateSaleForCustomer}
           />
         )}
 
@@ -2024,7 +2039,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
                   setCustomerForNewSale(null);
                   setSalesInitialFilter('all');
                   setActiveTab('sales');
-                  setQuickNewSaleSignal((value) => value + 1);
+                  if(!wixOrdersOnly)setQuickNewSaleSignal((value) => value + 1);
                   setIsQuickMoreOpen(false);
                 }}
                 className="flex items-center gap-2.5 rounded-2xl bg-[#fbf7f2] border border-[#eadfd6] px-3 py-3 text-left text-xs font-semibold text-[#4f4640] active:scale-[0.98]"
@@ -2032,7 +2047,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
                 <span className="w-9 h-9 rounded-full bg-[#f5e8df] text-[#a86149] flex items-center justify-center shrink-0">
                   <ShoppingBag className="w-4 h-4" />
                 </span>
-                Novo pedido
+                {wixOrdersOnly ? 'Pedidos da Wix' : 'Novo pedido'}
               </button>
 
               <button

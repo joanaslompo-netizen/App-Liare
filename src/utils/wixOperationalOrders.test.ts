@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { WixOperationalOrder, operationalWixItems, wixOrderForPlanning } from './wixOperationalOrders';
+import { calculateOrderProductionPlan, planRowsForOrder, projectFromProductionPlan } from './orderProductionPlan';
+import type { Product, Material } from '../types';
+const a={id:'natal',name:'Latinha 45g Natal — Frutas em Festa',items:[{id:'wax-line',targetId:'wax',type:'material',name:'Cera',quantity:38,unit:'g'}],batchYield:1} as Product;
+const b={id:'classico',name:'Latinha 45 g — Tangerina e Canela',items:[{id:'wax-line',targetId:'wax',type:'material',name:'Cera',quantity:38,unit:'g'}],batchYield:1} as Product;
+const wix:WixOperationalOrder={id:'uuid-123',number:'10048',date:'2026-12-13T13:48:06.000Z',customer:'',status:'APPROVED',fulfillment:'NOT_FULFILLED',paid:false,items:[{id:'i',sku:'',name:'Caixa de Presente — Duas Latinhas',quantity:2,options:[{name:'Aroma da primeira vela',value:'Frutas em Festa'},{name:'Aroma da segunda vela',value:'Tangerina e Canela'}]}]};
+assert.deepEqual(operationalWixItems(wix).map(x=>x.quantity),[2,2]);
+const shaped=wixOrderForPlanning(wix,[a,b]);
+assert.deepEqual(shaped.items?.map(x=>x.productId),['natal','classico']);
+const rows=planRowsForOrder(shaped);
+const material={id:'wax',name:'Cera',category:'Cera',unit:'g'} as Material;
+assert.equal(calculateOrderProductionPlan(rows,[a,b],[material]).waxGrams,152);
+const project=projectFromProductionPlan(rows,[a,b],shaped,'p','2026-12-14T18:00:00Z');
+assert.deepEqual(project.sourceSaleIds,['wix:uuid-123']);
+assert.equal(wixOrderForPlanning(wix,[a,{...a,id:'ambiguous'},b]).items?.[0].productId,'');
+console.log('PASS Wix duo scents preserve units and recipes; ambiguous recipe stays unmapped.');

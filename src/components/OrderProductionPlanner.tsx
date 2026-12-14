@@ -9,7 +9,7 @@ const field = 'min-w-0 w-full rounded-lg border border-[#e5dad1] bg-white px-2 p
 const amount = (value: number, unit: string) => `${formatNumber(value, 4)} ${unit}`;
 
 export function OrderProductionPlanner({ sale, sales, products, materials, onClose, onSave }: {
-  sale: Sale; sales: Sale[]; products: Product[]; materials: Material[];
+  key?: string; sale: Sale; sales: Sale[]; products: Product[]; materials: Material[];
   onClose: () => void; onSave: (project: ProductionProject) => void;
 }) {
   const [rows, setRows] = useState(() => planRowsForOrder(sale));

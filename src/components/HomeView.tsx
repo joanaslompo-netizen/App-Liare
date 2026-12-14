@@ -28,6 +28,7 @@ interface HomeViewProps {
   onNavigate: (tab: NavTab, filter?: string) => void;
   onOpenNewProduct?: () => void;
   onOpenNewMaterial?: () => void;
+  wixOrdersOnly?: boolean;
   onOpenNewSale?: () => void;
   onOpenNewPurchase?: () => void;
   onOpenPurchase?: (id: string) => void;
@@ -75,7 +76,7 @@ function MoreRows({ expanded, count, onClick }: { expanded: boolean; count: numb
 export const HomeView: React.FC<HomeViewProps> = ({
   consignmentSales = [], consignmentReceivableCents = 0, consignmentPieces = 0, consignmentLocationsCount = 0,
   artisanName, materials, products, purchases, sales, todos, onUpdateTodos,
-  onNavigate, onOpenNewSale, onOpenNewPurchase, onOpenPurchase, onOpenProduction, onOpenSale,
+  onNavigate, wixOrdersOnly, onOpenNewSale, onOpenNewPurchase, onOpenPurchase, onOpenProduction, onOpenSale,
 }) => {
   const [newTodoText, setNewTodoText] = useState('');
   const [newTodoPriority, setNewTodoPriority] = useState<'high' | 'normal' | 'low'>('normal');
@@ -158,7 +159,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <p className="mt-1.5 text-sm text-[#74675f]">Tudo o que precisa de atenção no ateliê.</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <button id="btn-home-quick-sale" type="button" onClick={() => onOpenNewSale ? onOpenNewSale() : onNavigate('sales')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#b96f55] px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#a15e47]"><Plus className="h-4 w-4" />Novo pedido</button>
+          <button id="btn-home-quick-sale" type="button" onClick={() => onOpenNewSale ? onOpenNewSale() : onNavigate('sales')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#b96f55] px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#a15e47]"><Plus className="h-4 w-4" />{wixOrdersOnly ? 'Pedidos da Wix' : 'Novo pedido'}</button>
           <button id="btn-home-quick-production" type="button" onClick={() => openProduction()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dce1d1] bg-[#eef1e6] px-3.5 py-2.5 text-sm font-semibold text-[#52603e] hover:bg-[#e4e9d8]"><Factory className="h-4 w-4" />Registrar produção</button>
           <button id="btn-home-quick-purchase" type="button" onClick={() => onOpenNewPurchase ? onOpenNewPurchase() : onNavigate('purchases')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e5dad1] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#57493f] hover:bg-[#faf5f0]"><ShoppingCart className="h-4 w-4" />Registrar compra</button>
           <button id="btn-home-quick-stock" type="button" onClick={() => onNavigate('materials')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e5dad1] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#57493f] hover:bg-[#faf5f0]"><SlidersHorizontal className="h-4 w-4" />Ajustar estoque</button>
