@@ -1,7 +1,7 @@
 import { DriveBackupPanel } from './DriveBackupPanel';
 import type { WorkspaceData } from '../services/cloudSync';
 import { ModalFrame } from './ModalFrame';
-import { downloadBackupFile, jsonBackup, localFolderPicker, rememberBackupDirectory, rememberedBackupDirectory, saveBackupInDirectory, type BackupDirectory } from '../services/localBackupFiles';
+import { downloadBackupFile, jsonBackup, localBackupOpenPicker, localFolderPicker, pickBackupInDirectory, rememberBackupDirectory, rememberedBackupDirectory, saveBackupInDirectory, type BackupDirectory } from '../services/localBackupFiles';
 import React, { useEffect, useRef, useState } from 'react';
 const enableDriveApi = (import.meta as ImportMeta & {env?:Record<string,string|undefined>}).env?.VITE_LIARE_ENABLE_GOOGLE_DRIVE_OAUTH==='true';
 import { Settings, X, Download, Upload, Cloud, CheckCircle2 } from 'lucide-react';
@@ -29,10 +29,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [ready,setReady]=useState(false);
   const [status,setStatus]=useState('');
   const [saving,setSaving]=useState(false);
+  const [importFallback,setImportFallback]=useState(false);
   useEffect(()=>{
     if(!isOpen)return;
     let live=true;
     setStatus('');
+    setImportFallback(false);
     setReady(false);
     if(!localFolderPicker()){setReady(true);return;}
     void rememberedBackupDirectory().then(dir=>{if(live)setFolder(dir);}).catch(()=>{}).finally(()=>{if(live)setReady(true);});
@@ -86,27 +88,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }finally{lock.current=false;setSaving(false);}
   };
 
-  // Import JSON backup
+  const importChosenFile = async (file:File) => {
+    try{
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed?.materials) || !Array.isArray(parsed?.products)) throw new Error('Arquivo de backup inválido.');
+      if (confirm('Restaurar '+file.name+'? Os dados atuais deste aparelho serão substituídos.')) {
+        onRestoreAllData(parsed);
+        onClose();
+      }
+    } catch(err){
+      alert('Erro ao importar backup: '+(err instanceof Error?err.message:'arquivo inválido'));
+    }
+  };
+  const openImportPicker = async () => {
+    if(lock.current)return;
+    const native=localBackupOpenPicker();
+    if(!folder||!native){fileImportRef.current?.click();return;}
+    lock.current=true;setSaving(true);setStatus('');
+    try{
+      const file=await pickBackupInDirectory(native,folder);
+      if(file)await importChosenFile(file);
+    } catch (err){
+      if(!(err instanceof DOMException && err.name==='AbortError')) {
+        setStatus('Não consegui abrir a pasta escolhida. Use Selecionar em outra pasta para localizar o backup.');
+        setImportFallback(true);
+      }
+    } finally{lock.current=false;setSaving(false);}
+  };
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (!parsed.materials || !parsed.products) {
-          throw new Error('Arquivo de backup inválido.');
-        }
-        if (confirm('Deseja restaurar este backup? Os dados atuais serão substituídos.')) {
-          onRestoreAllData(parsed);
-          onClose();
-        }
-      } catch (err: any) {
-        alert('Erro ao importar backup: ' + (err.message || 'arquivo inválido'));
-      }
-    };
-    reader.readAsText(file);
+    e.currentTarget.value='';
+    if(file)void importChosenFile(file);
   };
 
   return (
@@ -195,13 +207,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => fileImportRef.current?.click()}
+                disabled={saving || !ready}
+                onClick={() => void openImportPicker()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg font-medium text-xs shadow-2xs"
               >
                 <Upload className="w-3.5 h-3.5 text-stone-600" />
                 <span>Importar Backup</span>
               </button>
 
+              {importFallback && <button type="button" onClick={()=>fileImportRef.current?.click()} className="px-3 py-1.5 underline">Selecionar em outra pasta</button>}
               {!!localFolderPicker() && <button type="button" disabled={saving || !ready} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white" onClick={()=>void chooseBackupFolder()}>{folder?'Trocar pasta de backup':'Escolher pasta de backup'}</button>}
               {!!folder && <button type="button" disabled={saving || !ready} className="px-3 py-1.5 underline" onClick={async()=>{try{await rememberBackupDirectory(null);setFolder(null);setStatus('A próxima exportação voltará a usar o download do navegador.');}catch{setStatus('Não consegui remover a pasta selecionada.');}}}>Usar Downloads</button>}
               {typeof navigator.share==='function' && <button type="button" disabled={saving} className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white" onClick={()=>void saveWithSystemShare()}>Salvar em Arquivos</button>}

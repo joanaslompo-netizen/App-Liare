@@ -52,3 +52,10 @@ export function downloadBackupFile(file:File){
  // Safari can start reading the Blob after the click callback returns.
  setTimeout(()=>URL.revokeObjectURL(url),120_000);
 }
+
+export type BackupOpenPicker=(options:{startIn:BackupDirectory;multiple:false;types:Array<{description:string;accept:Record<string,string[]>}>})=>Promise<Array<{getFile():Promise<File>}>>;
+export const localBackupOpenPicker=()=> (window as Window & {showOpenFilePicker?:BackupOpenPicker}).showOpenFilePicker?.bind(window);
+export async function pickBackupInDirectory(picker:BackupOpenPicker,folder:BackupDirectory) {
+  const [file]=await picker({startIn:folder,multiple:false,types:[{description:'Backup LIARE (JSON)',accept:{'application/json':['.json']}}]});
+  return file ? await file.getFile() : null;
+}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {jsonBackup,saveBackupInDirectory,type BackupDirectory} from './localBackupFiles';
+import {jsonBackup,pickBackupInDirectory,saveBackupInDirectory,type BackupDirectory} from './localBackupFiles';
 const source={materials:[{id:'1',name:'Peônia'}],sales:[]};
 const first=jsonBackup(source,new Date('2026-12-14T19:20:05.123Z'),'sample01');
 assert.equal(first.name,'LIARE_Backup_2026-12-14T19-20-05-123Z_sample01.json');
@@ -21,3 +21,13 @@ assert.deepEqual(JSON.parse(await disk.get(first.name)!.text()),source);
 const corrupt={...folder,getFileHandle:async(name:string)=>{const h=await folder.getFileHandle(name,{create:true});return {...h,getFile:async()=>new File(['{}'],name)};}};
 await assert.rejects(()=>saveBackupInDirectory(corrupt,next),/conferência/);
 console.log('PASS export JSON, preserved earlier backup, and verified write failure.');
+
+const picked=await pickBackupInDirectory(async opts=>{
+ assert.equal(opts.startIn,folder);
+ assert.equal(opts.multiple,false);
+ assert.deepEqual(opts.types[0].accept,{'application/json':['.json']});
+ return [{getFile:async()=>first}];
+},folder);
+assert.equal(picked,first);
+await assert.rejects(()=>pickBackupInDirectory(async()=>{throw new DOMException('cancel','AbortError');},folder),{name:'AbortError'});
+console.log('PASS import starts in remembered export directory and respects cancellation.');
