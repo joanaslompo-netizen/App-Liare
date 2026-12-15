@@ -81,7 +81,7 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    return <article key={o.id} className="flex flex-wrap items-start gap-2 rounded-xl border border-stone-200 bg-white p-4">
     <details open={o.id===initialOrderId?true:undefined} className="min-w-0 basis-56 flex-1">
     <summary className="cursor-pointer"><strong>#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span>
-     {countdown&&<span className={`mt-1 block text-sm font-medium ${countdown.overdue?'text-[#a44132]':'text-[#65514c]'}`}>Entrega combinada: <time dateTime={deliveryDate}>{formatDate(deliveryDate)}</time> · {countdown.label}</span>}
+     {countdown&&<span className={`mt-1 block text-sm font-medium ${countdown.overdue?'text-[#a44132]':'text-[#65514c]'}`}>Entrega combinada: <time dateTime={deliveryDate}>{formatDate(deliveryDate)}</time> · {countdown.label === 'Amanhã' ? <strong className="font-bold">{countdown.label}</strong> : countdown.label}</span>}
      {history.length>0&&<span className="mt-1 block text-xs font-semibold text-[#65514c]">Entrega registrada no app</span>}
     </summary>
     <ul className="my-2 divide-y divide-stone-100">{o.items.map(i=><li className="space-y-1 py-2 text-sm" key={i.id}>

@@ -13,7 +13,7 @@ import { changeAgreedDeliveryDate, deliveryCountdown, isAgreedDeliveryDate, saoP
 
 assert.equal(saoPauloCalendarDate(new Date('2026-12-16T02:59:59Z')), '2026-12-15');
 assert.equal(saoPauloCalendarDate(new Date('2026-12-16T03:00:00Z')), '2026-12-16');
-assert.deepEqual(deliveryCountdown('2026-12-16','2026-12-15'), { overdue:false,label:'Falta 1 dia' });
+assert.deepEqual(deliveryCountdown('2026-12-16','2026-12-15'), { overdue:false,label:'Amanhã' });
 assert.deepEqual(deliveryCountdown('2026-12-15','2026-12-15'), { overdue:false,label:'Entrega hoje' });
 assert.deepEqual(deliveryCountdown('2026-12-13','2026-12-15'), { overdue:true,label:'2 dias em atraso' });
 assert.equal(isAgreedDeliveryDate('2026-02-29'),false);
@@ -57,6 +57,9 @@ const today=saoPauloCalendarDate();
 dates=changeAgreedDeliveryDate(dates,'mock',today);
 assert.equal(JSON.parse(JSON.stringify({settings:{wixAgreedDeliveryDates:dates}})).settings.wixAgreedDeliveryDates.mock,today);
 assert.match(renderToStaticMarkup(panel(cached.orders,false,'',dates,noop)),/Entrega hoje/);
+const dayAhead = (days:number) => new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0,10);
+assert.match(renderToStaticMarkup(panel(cached.orders,false,'',{mock:dayAhead(1)},noop)),/<strong class="font-bold">Amanhã<\/strong>/);
+assert.match(renderToStaticMarkup(panel(cached.orders,false,'',{mock:dayAhead(2)},noop)),/Faltam 2 dias/);
 assert.doesNotMatch(renderToStaticMarkup(panel([],false,'',dates,noop)),/Entrega combinada/);
 assert.equal(changeAgreedDeliveryDate(dates,'mock','2026-02-31'),dates);
 

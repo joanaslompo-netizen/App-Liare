@@ -32,5 +32,5 @@ export function deliveryCountdown(date: string, today: string) {
   const unit = count === 1 ? 'dia' : 'dias';
   return days < 0
     ? { overdue: true, label: `${count} ${unit} em atraso` }
-    : { overdue: false, label: count === 1 ? 'Falta 1 dia' : `Faltam ${count} dias` };
+    : { overdue: false, label: count === 1 ? 'Amanhã' : `Faltam ${count} dias` };
 }
