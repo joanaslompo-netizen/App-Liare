@@ -551,6 +551,7 @@ export interface ProductionProject {
 }
 
 export interface AtelierSettings {
+  wixInternalDeliveries?: import("./utils/wixInternalDeliveries").WixInternalDeliveries;
   wixAgreedDeliveryDates?: Record<string, string>;
   creditOrigins?: CreditOrigin[];
   lastOrderNumber?: number;

@@ -57,7 +57,8 @@ import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
 import { WixOrdersView } from './components/WixOrdersView';
-import { changeAgreedDeliveryDate } from './utils/wixAgreedDelivery';
+import { changeAgreedDeliveryDate, saoPauloCalendarDate } from './utils/wixAgreedDelivery';
+import { registerWixInternalDelivery } from './utils/wixInternalDeliveries';
 import { useWixOrders } from './hooks/useWixOrders';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
@@ -1688,6 +1689,16 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     <WixOrdersView
       source={wixOrders}
       agreedDeliveryDates={settings.wixAgreedDeliveryDates}
+      internalDeliveries={settings.wixInternalDeliveries}
+      onRegisterInternalDelivery={(orderId, request) => {
+        const order=wixOrders.orders.find(row=>row.id===orderId);
+        if (!order) throw new Error('O pedido não está mais na lista de abertos.');
+        const previous=workspaceRef.current.settings;
+        const wixInternalDeliveries=registerWixInternalDelivery(previous.wixInternalDeliveries,order,request,saoPauloCalendarDate());
+        if (wixInternalDeliveries===previous.wixInternalDeliveries) return;
+        workspaceRef.current={...workspaceRef.current,settings:{...previous,wixInternalDeliveries}};
+        setSettings(current=>({...current,wixInternalDeliveries}));
+      }}
       onSaveAgreedDeliveryDate={(orderId, date) => setSettings(previous => {
         const dates = changeAgreedDeliveryDate(previous.wixAgreedDeliveryDates, orderId, date);
         return dates === previous.wixAgreedDeliveryDates ? previous : { ...previous, wixAgreedDeliveryDates: dates };
