@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Material, Product, ProductionProject, Sale } from '../types';
-import { formatNumber } from '../utils/formatters';
+import { formatDate, formatNumber } from '../utils/formatters';
 import { addCatalogPlanRow, calculateOrderProductionPlan, eligiblePlanOrder, planOrderLabel, planRowsForOrder, projectFromProductionPlan } from '../utils/orderProductionPlan';
 import { ModalFrame } from './ModalFrame';
 
@@ -78,7 +78,7 @@ export function OrderProductionPlanner({ sale, sales, products, materials, onClo
           <label className="flex min-w-0 flex-1 items-start gap-2">
             <input type="checkbox" aria-label={`Incluir ${row.name}`} checked={row.included} className="mt-1 size-4 accent-[#a86149]"
               onChange={e=>setRows(current=>current.map(r=>r.key===row.key?{...r,included:e.target.checked}:r))} />
-            <span><span className="block break-words font-medium">{row.name}</span><span className="block text-xs text-stone-600">{row.saleLabel ? `${row.saleLabel} · ${row.pending} a produzir ou separar` : 'Extra do catálogo'}</span></span>
+            <span><span className="block break-words font-medium">{row.name}</span><span className="block text-xs text-stone-600">{row.saleLabel ? `${row.saleLabel} · ${row.pending} a produzir ou separar` : 'Extra do catálogo'}{row.dueDate && ` · Entrega combinada: ${formatDate(row.dueDate)}`}</span></span>
           </label>
           <label className="flex items-center gap-2 text-xs text-stone-600">Qtd.
             <input type="number" min={0} max={999999} step={1} aria-label={`Quantidade de ${row.name}`} value={row.quantity || ''} className={`${field} !w-24`}

@@ -1,4 +1,7 @@
 import type { Product, Sale, SaleItem } from '../types';
+import { isAgreedDeliveryDate } from './wixAgreedDelivery';
+import { deliveredCounts, deliveriesForOrder, type WixInternalDeliveries } from './wixInternalDeliveries';
+import type { WixStockReservation } from './wixStockReservations';
 export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;options:{name:string;value:string}[]};
 export type WixOperationalOrder={id:string;number:string;date:string;customer:string;status:string;fulfillment:string;paid:boolean;items:WixOperationalItem[]};
 const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
@@ -30,14 +33,23 @@ export function operationalWixItems(order:WixOperationalOrder):WixOperationalIte
   }));
  });
 }
-export function wixOrderForPlanning(order:WixOperationalOrder,products:Product[], overrides:Record<string,string>={}):Sale{
- const items:SaleItem[]=operationalWixItems(order).map(i=>{
+type WixPlanningProgress = {
+ internalDeliveries?: WixInternalDeliveries;
+ stockReservations?: readonly WixStockReservation[];
+ agreedDeliveryDate?: string;
+};
+export function wixOrderForPlanning(order:WixOperationalOrder,products:Product[], overrides:Record<string,string>={}, progress:WixPlanningProgress={}):Sale{
+ const delivered=deliveredCounts(deliveriesForOrder(progress.internalDeliveries,order.id));
+ const reservations=new Map((progress.stockReservations ?? []).filter(row=>row.orderId===order.id).map(row=>[row.itemId,row]));
+ const items:SaleItem[]=wixStockLines(order).map(({item:i,parentId})=>{
     const linked=linkedWixProduct(i,order.id,products,overrides);
     const selected=linked?.items.length ? linked : undefined;
-    return {id:i.id,productId:selected?.id||'',productName:i.name+(i.options.length?' · '+i.options.map(o=>o.value).join(' / '):''),quantity:i.quantity,unitPrice:0,unitCost:0,totalCost:0,deliveredQuantity:0};
+    const reservation=reservations.get(i.id);
+    return {id:i.id,productId:selected?.id||'',productName:i.name+(i.options.length?' · '+i.options.map(o=>o.value).join(' / '):''),quantity:i.quantity,unitPrice:0,unitCost:0,totalCost:0,deliveredQuantity:delivered.get(parentId)??0,
+      reservedQuantity:reservation?.parentId===parentId ? reservation.quantity : 0};
  });
  const date=order.date?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(order.date)):'';
- return {id:'wix:'+order.id,orderNumber:order.number?Number(order.number):undefined,date,createdAt:order.date,items,productId:items[0]?.productId||'',
+ return {id:'wix:'+order.id,orderNumber:order.number?Number(order.number):undefined,date,createdAt:order.date,deliveryScheduledDate:isAgreedDeliveryDate(progress.agreedDeliveryDate)?progress.agreedDeliveryDate:undefined,items,productId:items[0]?.productId||'',
   productName:items.map(x=>x.productName).join(', '),customerName:order.customer,quantity:items.reduce((n,x)=>n+x.quantity,0),
   unitPrice:0,unitCost:0,totalRevenue:0,totalCost:0,totalProfit:0,marginPercent:0,commercialStatus:'confirmed',deliveryStatus:'pendente_entrega',channel:'Wix'};
 }

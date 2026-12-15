@@ -55,7 +55,12 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
   window.addEventListener('focus',update);
   return ()=>{window.clearInterval(timer);window.removeEventListener('focus',update);};
  },[]);
- const planningRows=useMemo(()=>orders.filter(o=>o.fulfillment==='NOT_FULFILLED').map(o=>wixOrderForPlanning(o,products,recipeLinks)),[orders,products,recipeLinks]);
+ // Wix does not supply per-line fulfillment counts here. Don't infer the
+ // remaining quantities for orders marked partially fulfilled in Wix itself.
+ const planningRows=useMemo(()=>orders.filter(o=>o.fulfillment==='NOT_FULFILLED').map(o=>wixOrderForPlanning(o,products,recipeLinks,{
+  internalDeliveries,stockReservations,
+  agreedDeliveryDate:agreedDeliveryDates && Object.hasOwn(agreedDeliveryDates,o.id) ? agreedDeliveryDates[o.id] : undefined,
+ })),[orders,products,recipeLinks,internalDeliveries,stockReservations,agreedDeliveryDates]);
  const selected=planningRows.find(p=>p.id===planning);
  const closedReservations=checked&&!cached&&!error&&!busy ? stockReservations.filter(row=>!orders.some(order=>order.id===row.orderId)) : [];
  return <section className="space-y-3 rounded-2xl border border-[#e5dad1] bg-[#fbf8f5] p-4 sm:p-5" aria-label="Pedidos em aberto">
