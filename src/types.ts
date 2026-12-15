@@ -551,6 +551,7 @@ export interface ProductionProject {
 }
 
 export interface AtelierSettings {
+  wixAgreedDeliveryDates?: Record<string, string>;
   creditOrigins?: CreditOrigin[];
   lastOrderNumber?: number;
   pixKey?: string;

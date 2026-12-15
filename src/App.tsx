@@ -56,6 +56,7 @@ import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
 import { WixOrdersView } from './components/WixOrdersView';
+import { changeAgreedDeliveryDate } from './utils/wixAgreedDelivery';
 import { useWixOrders } from './hooks/useWixOrders';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
@@ -1675,6 +1676,11 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const wixOrdersPanel = wixOrdersOnly && (activeTab === 'home' || activeTab === 'sales') ? (
     <WixOrdersView
       source={wixOrders}
+      agreedDeliveryDates={settings.wixAgreedDeliveryDates}
+      onSaveAgreedDeliveryDate={(orderId, date) => setSettings(previous => {
+        const dates = changeAgreedDeliveryDate(previous.wixAgreedDeliveryDates, orderId, date);
+        return dates === previous.wixAgreedDeliveryDates ? previous : { ...previous, wixAgreedDeliveryDates: dates };
+      })}
       products={products}
       materials={materials}
       projects={projects}

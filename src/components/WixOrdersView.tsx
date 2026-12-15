@@ -1,18 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { WixOrdersSource } from '../hooks/useWixOrders';
 import type { Material, Product, ProductionProject } from '../types';
 import { eligibleWixRecipe, findWixRecipe, operationalWixItems, wixOrderForPlanning } from '../utils/wixOperationalOrders';
 import { OrderProductionPlanner } from './OrderProductionPlanner';
 import { formatDate } from '../utils/formatters';
+import { deliveryCountdown, isAgreedDeliveryDate, saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
 
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
-export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
+function AgreedDeliveryField({date,onSave}:{date:string;onSave:(date:string)=>void}) {
+ const [draft,setDraft]=useState(date);
+ useEffect(()=>setDraft(date),[date]);
+ return <form className="my-3 flex flex-wrap items-end gap-2 rounded-lg bg-[#fbf8f5] p-3" onSubmit={event=>{
+  event.preventDefault();
+  if(isAgreedDeliveryDate(draft) && draft!==date) onSave(draft);
+ }}>
+  <label className="grid min-w-0 gap-1 text-sm font-medium">Data de entrega combinada
+   <input type="date" className="min-w-0 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base" value={draft} onChange={e=>setDraft(e.target.value)} min="1900-01-01" max="9999-12-31" required />
+  </label>
+  <button type="submit" className={btn} disabled={!isAgreedDeliveryDate(draft)||draft===date}>Salvar data</button>
+  {date&&<button type="button" className="px-2 py-2 text-sm underline" onClick={()=>{setDraft('');onSave('');}}>Remover data</button>}
+ </form>;
+}
+export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject,agreedDeliveryDates,onSaveAgreedDeliveryDate}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
+ agreedDeliveryDates?:Record<string,string>;onSaveAgreedDeliveryDate?:(id:string,date:string)=>void;
  onSaveProject:(p:ProductionProject)=>void;onOpenProject:(id:string)=>void;
 }) {
  const {orders,checked,busy,error,cached,refresh}=source;
  const [planning,setPlanning]=useState('');
  const [overrides,setOverrides]=useState<Record<string,string>>({});
  const [limit,setLimit]=useState(20);
+ const [today,setToday]=useState(saoPauloCalendarDate);
+ useEffect(()=>{
+  const update=()=>setToday(saoPauloCalendarDate());
+  const timer=window.setInterval(update,60_000);
+  window.addEventListener('focus',update);
+  return ()=>{window.clearInterval(timer);window.removeEventListener('focus',update);};
+ },[]);
  const recipes=useMemo(()=>products.filter(eligibleWixRecipe).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')),[products]);
  const planningRows=useMemo(()=>orders.filter(o=>o.fulfillment==='NOT_FULFILLED').map(o=>wixOrderForPlanning(o,products,overrides)),[orders,products,overrides]);
  const selected=planningRows.find(p=>p.id===planning);
@@ -27,8 +50,14 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    const linked=projects.filter(p=>p.sourceSaleIds?.includes('wix:'+o.id));
    const mapped=planningRows.find(p=>p.id==='wix:'+o.id);
    const partial=o.fulfillment==='PARTIALLY_FULFILLED';
+   const rawDate=agreedDeliveryDates && Object.hasOwn(agreedDeliveryDates,o.id) ? agreedDeliveryDates[o.id] : undefined;
+   const deliveryDate=isAgreedDeliveryDate(rawDate) ? rawDate : '';
+   const countdown=deliveryDate ? deliveryCountdown(deliveryDate,today) : null;
    return <details key={o.id} open={o.id===initialOrderId?true:undefined} className="rounded-xl border border-stone-200 bg-white p-4">
-    <summary className="cursor-pointer"><strong>#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span></summary>
+    <summary className="cursor-pointer"><strong>#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span>
+     {countdown&&<span className={`mt-1 block text-sm font-medium ${countdown.overdue?'text-[#a44132]':'text-[#65514c]'}`}>Entrega combinada: <time dateTime={deliveryDate}>{formatDate(deliveryDate)}</time> · {countdown.label}</span>}
+    </summary>
+    {onSaveAgreedDeliveryDate&&<AgreedDeliveryField date={deliveryDate} onSave={date=>onSaveAgreedDeliveryDate(o.id,date)} />}
     <ul className="my-3 divide-y divide-stone-100">{o.items.map(i=><li className="py-2 text-sm" key={i.id}>
       <strong>{i.quantity} × {i.name}</strong>
       {i.options.length>0&&<p className="text-xs text-stone-600">{i.options.map(d=>d.name+': '+d.value).join(' · ')}</p>}
