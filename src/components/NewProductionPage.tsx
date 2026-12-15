@@ -19,6 +19,7 @@ export interface NewProductionPageProps {
   materials: Material[];
   presetProduct: Product | null;
   onClose: () => void;
+  closeLabel?: string;
   onSave?: (production: Production, updateStock: boolean) => void;
   onSaveBatch?: (productions: Production[]) => void;
 }
@@ -44,6 +45,7 @@ export function NewProductionPage({
   materials,
   presetProduct,
   onClose,
+  closeLabel = "Voltar para produção",
   onSave,
   onSaveBatch,
 }: NewProductionPageProps) {
@@ -167,7 +169,7 @@ export function NewProductionPage({
         className="inline-flex items-center gap-2 text-sm text-[#75665c]"
       >
         <ArrowLeft className="h-4 w-4" />
-        Voltar para produção
+        {closeLabel}
       </button>
       <header>
         <h2 className="text-2xl font-semibold tracking-tight">Nova produção</h2>

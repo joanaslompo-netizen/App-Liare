@@ -47,6 +47,7 @@ interface PurchasesViewProps {
   onQuickSaveMaterial?: (material: Material) => void | boolean | Promise<void | boolean>;
   draftScope?: string;
   openNewPurchaseSignal?: number;
+  onCloseQuickDialog?: (notice?: string) => void;
 }
 
 export const PurchasesView: React.FC<PurchasesViewProps> = ({
@@ -62,14 +63,22 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   onQuickSaveMaterial,
   draftScope = 'offline',
   openNewPurchaseSignal = 0,
+  onCloseQuickDialog,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState<string>('all');
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(() => !!onCloseQuickDialog && !initialPurchaseId);
   const [viewingPurchase, setViewingPurchase] = useState<Purchase | null>(() => purchases.find(p => p.id === initialPurchaseId) || null);
   const currentDetails = purchases.find(p => p.id === viewingPurchase?.id);
   const [purchaseToReceive, setPurchaseToReceive] = useState<Purchase | null>(null);
-  const showReceivedNotice = () => setNotice('Recebimento registrado. Os itens selecionados entraram no estoque.');
+  const finish = (message: string) => {
+    if (onCloseQuickDialog) onCloseQuickDialog(message);
+    else setNotice(message);
+  };
+  const closeQuickOr = (close: () => void) => {
+    if (onCloseQuickDialog) onCloseQuickDialog();
+    else close();
+  };
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notice, setNotice] = useState('');
   const [draftError,setDraftError] = useState('');
@@ -77,16 +86,17 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   const [activeDraft,setActiveDraft] = useState<PurchaseDraft | null>(null);
   const visibleDrafts = drafts.filter(draft=>!purchases.some(p=>p.id===draft.id));
   useEffect(() => {
+    if (onCloseQuickDialog) return;
     setDrafts(readPurchaseDrafts(draftScope));
     setPurchaseToReceive(null);
     setActiveDraft(null);
     setIsModalOpen(false);
-  },[draftScope]);
+  },[draftScope,onCloseQuickDialog]);
   const saveDraft = async (draft: PurchaseDraft) => {
     const next = [draft,...readPurchaseDrafts(draftScope).filter(row=>row.id!==draft.id)];
     if (!(await writePurchaseDrafts(draftScope,next))) return false;
     setDrafts(next);
-    setNotice('Rascunho salvo neste dispositivo. Nenhum valor ou estoque foi movimentado.');
+    finish('Rascunho salvo neste dispositivo. Nenhum valor ou estoque foi movimentado.');
     setDraftError('');
     setActiveDraft(null);
     setIsModalOpen(false);
@@ -138,6 +148,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {!onCloseQuickDialog && <>
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -372,6 +383,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
         </div>
       )}
 
+      </>}
+
       {/* New Purchase Modal */}
       {isModalOpen && (
         <NewPurchaseModal
@@ -384,14 +397,14 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           finance={finance}
           materials={materials}
           suppliers={suppliers}
-          onClose={() => setIsModalOpen(false)}
+          onClose={() => closeQuickOr(() => setIsModalOpen(false))}
           onSave={async (p, updateStock, payment, edit) => {
             if (await onSavePurchase(p, updateStock, payment, edit) === false) return false;
             if (!edit && (activeDraft || readPurchaseDrafts(draftScope).some(draft=>draft.id===p.id))) await discardDraft(p.id,true);
             setIsModalOpen(false);
             setEditingPurchase(null);
             setActiveDraft(null);
-            setNotice(edit ? 'Compra atualizada.' : 'Compra registrada.');
+            finish(edit ? 'Compra atualizada.' : 'Compra registrada.');
             return true;
           }}
         />
@@ -400,11 +413,11 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
       {purchaseToReceive && onReceivePurchase && (
         <PurchaseReceiptModal
           purchase={purchaseToReceive}
-          onClose={() => setPurchaseToReceive(null)}
+          onClose={() => closeQuickOr(() => setPurchaseToReceive(null))}
           onConfirm={async itemIds => {
             if (!await onReceivePurchase(purchaseToReceive, itemIds)) return false;
             setPurchaseToReceive(null);
-            showReceivedNotice();
+            finish('Recebimento registrado. Os itens selecionados entraram no estoque.');
             return true;
           }}
         />
@@ -416,7 +429,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           key={currentDetails.id}
           purchase={currentDetails}
           finance={finance}
-          onClose={() => setViewingPurchase(null)}
+          onClose={() => closeQuickOr(() => setViewingPurchase(null))}
           onEdit={() => editPurchase(currentDetails)}
           onReceive={onReceivePurchase ? () => {
             setViewingPurchase(null);

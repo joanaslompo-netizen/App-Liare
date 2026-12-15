@@ -651,7 +651,7 @@ interface MaterialModalProps {
   onSave: (mat: Material) => void;
 }
 
-const MaterialModal: React.FC<MaterialModalProps> = ({
+export const MaterialModal: React.FC<MaterialModalProps> = ({
   material,
   existingCategories,
   suppliers,

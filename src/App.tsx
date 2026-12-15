@@ -46,11 +46,12 @@ import {
 import { formatNumber, getUnitConversionMultiplier, isBirthdayInMonth } from './utils/formatters';
 import { AtelierPreset } from './utils/presets';
 import { HomeView } from './components/HomeView';
-import { MaterialsView } from './components/MaterialsView';
+import { MaterialsView, MaterialModal } from './components/MaterialsView';
 import { ProductsView } from './components/ProductsView';
 import { ProjectsView } from './components/ProjectsView';
 import { PurchasesView } from './components/PurchasesView';
 import { ProductionsView } from './components/ProductionsView';
+import { NewProductionPage } from './components/NewProductionPage';
 import { SalesView } from './components/SalesView';
 import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
@@ -138,7 +139,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [products, setProducts] = useState<Product[]>(initialData.products);
   const [purchases, setPurchases] = useState<Purchase[]>(initialData.purchases);
   const [productions, setProductions] = useState<Production[]>(initialData.productions || []);
-  const [productionInitialProduct, setProductionInitialProduct] = useState<Product | null>(null);
   const [sales, setSales] = useState<Sale[]>(() => ensureOrderNumbers(initialData.sales, initialData.settings?.lastOrderNumber || 0));
   const [customers, setCustomers] = useState<Customer[]>(initialData.customers || []);
   const [paymentMethods, setPaymentMethods] = useState<string[]>(initialData.paymentMethods || ['offline', 'site']);
@@ -235,15 +235,16 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [isExampleSelectorOpen, setIsExampleSelectorOpen] = useState(false);
   const [isQuickMoreOpen, setIsQuickMoreOpen] = useState(false);
   const [quickNewSaleSignal, setQuickNewSaleSignal] = useState(0);
-  const [quickNewMaterialSignal, setQuickNewMaterialSignal] = useState(0);
-  const [homeNewProductionSignal, setHomeNewProductionSignal] = useState(0);
-  const [homePurchaseId, setHomePurchaseId] = useState<string | null>(null);
-  const [homeNewPurchaseSignal, setHomeNewPurchaseSignal] = useState(0);
+  const [quickDialog, setQuickDialog] = useState<
+    { type: 'purchase'; id?: string } | { type: 'production'; product?: Product } | { type: 'material' } | null
+  >(null);
+  const closeQuickDialog = useCallback((notice?: string) => {
+    setQuickDialog(null);
+    if (notice) setSyncNotification({ message: notice, type: 'success' });
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'sales') setQuickNewSaleSignal(0);
-    if (activeTab !== 'productions') setHomeNewProductionSignal(0);
-    if (activeTab !== 'purchases') { setHomeNewPurchaseSignal(0); setHomePurchaseId(null); }
   }, [activeTab]);
 
   const workspaceState = useMemo<WorkspaceData>(() => ({
@@ -961,8 +962,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, []);
 
   const handleOpenProductionFromProduct = useCallback((prod: Product) => {
-    setProductionInitialProduct(prod);
-    setActiveTab('productions');
+    setQuickDialog({ type: 'production', product: prod });
   }, []);
 
   // ----------------------------------------------------
@@ -1673,6 +1673,17 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     setSettings(withDefaultDiscountCodes(preset.settings));
   }, []);
 
+  const handleSaveProductionBatch = (batch: Production[]) => {
+    batch.forEach(production => {
+      if (production.stockTrackingEnabled !== false) {
+        validateAutomaticManufacturing(production.automaticManufacturing, workspaceRef.current.productions);
+      }
+    });
+    batch.forEach(production => handleSaveProduction(
+      production, production.stockTrackingEnabled !== false && production.status !== 'in_progress'
+    ));
+  };
+
   const wixOrdersPanel = wixOrdersOnly && (activeTab === 'home' || activeTab === 'sales') ? (
     <WixOrdersView
       source={wixOrders}
@@ -1687,9 +1698,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       initialOrderId={activeTab === 'sales' ? focusedWixOrderId : undefined}
       onSaveProject={project => {
         handleSaveProject(project);
-        setInitialProjectId(project.id);
-        setActiveTab('projects');
-        window.scrollTo(0, 0);
+        setSyncNotification({ message: 'Planejamento salvo em Projetos.', type: 'success' });
       }}
       onOpenProject={id => {
         setInitialProjectId(id);
@@ -1795,9 +1804,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             window.scrollTo(0, 0);
           }}
           focus={workflowFocus} onProduce={product => {
-            setWorkflowSaleId(null);
-            if (product) { setHomeNewProductionSignal(0); handleOpenProductionFromProduct(product); }
-            else { setProductionInitialProduct(null); setHomeNewProductionSignal(value => value + 1); setActiveTab('productions'); }
+            setQuickDialog({ type: 'production', product: product || undefined });
           }}
         />}
         <div hidden={!!workflowSaleId}>
@@ -1840,24 +1847,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               setQuickNewSaleSignal(value => value + 1);
               setActiveTab('sales');
             }}
-            onOpenPurchase={id => {
-              setHomePurchaseId(id);
-              setActiveTab('purchases');
-            }}
-            onOpenNewPurchase={() => {
-              setHomeNewPurchaseSignal(value => value + 1);
-              setActiveTab('purchases');
-            }}
-            onOpenProduction={(product) => {
-              if (product) {
-                setHomeNewProductionSignal(0);
-                handleOpenProductionFromProduct(product);
-              } else {
-                setProductionInitialProduct(null);
-                setHomeNewProductionSignal(value => value + 1);
-                setActiveTab('productions');
-              }
-            }}
+            onOpenPurchase={id => setQuickDialog({ type: 'purchase', id })}
+            onOpenNewPurchase={() => setQuickDialog({ type: 'purchase' })}
+            onOpenProduction={product => setQuickDialog({ type: 'production', product: product || undefined })}
             onOpenSale={(saleId, focus) => openOrderDetail(saleId, focus)}
             onOpenSettings={() => setIsSettingsOpen(true)}
           />
@@ -1875,7 +1867,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             onProduceMaterial={handleProduceMaterial}
             onOpenPurchaseHistory={() => setActiveTab('purchases')}
             filterLowStockInitial={filterLowStockInitial}
-            openNewMaterialSignal={quickNewMaterialSignal}
           />
         )}
 
@@ -1921,12 +1912,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             suppliers={suppliers}
             onSavePurchase={handleSavePurchase}
             onReceivePurchase={handleReceivePurchase}
-            initialPurchaseId={homePurchaseId}
             onQuickSaveMaterial={handleSaveMaterial}
             draftScope={user?.uid || 'offline'}
             onDeletePurchase={handleDeletePurchase}
             onOpenSuppliers={() => setActiveTab('suppliers')}
-            openNewPurchaseSignal={homeNewPurchaseSignal}
           />
         )}
 
@@ -1936,18 +1925,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             products={products}
             materials={materials}
             onSaveProduction={handleSaveProduction}
-            onSaveProductions={batch => {
-              batch.forEach(production => { if (production.stockTrackingEnabled !== false) validateAutomaticManufacturing(production.automaticManufacturing, workspaceRef.current.productions); });
-              batch.forEach(production => handleSaveProduction(
-                production, production.stockTrackingEnabled !== false && production.status !== 'in_progress'
-              ));
-            }}
+            onSaveProductions={handleSaveProductionBatch}
             onAdvanceProductionStages={handleAdvanceProductionStages}
             onDeleteProduction={handleDeleteProduction}
             onNavigateToProducts={() => setActiveTab('products')}
-            initialSelectedProduct={productionInitialProduct}
-            openNewProductionSignal={homeNewProductionSignal}
-            onClearInitialProduct={() => setProductionInitialProduct(null)}
           />
         )}
 
@@ -2048,6 +2029,49 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         </div>
       </main>
 
+      {/* Quick dialogs never navigate: their originating view remains mounted. */}
+      {quickDialog?.type === 'purchase' && (
+        <PurchasesView
+          key={`${user?.uid || 'offline'}:${quickDialog.id || 'new'}`}
+          finance={finance}
+          purchases={purchases}
+          materials={materials}
+          suppliers={suppliers}
+          onSavePurchase={handleSavePurchase}
+          onReceivePurchase={handleReceivePurchase}
+          onQuickSaveMaterial={handleSaveMaterial}
+          draftScope={user?.uid || 'offline'}
+          initialPurchaseId={quickDialog.id}
+          onDeletePurchase={handleDeletePurchase}
+          onCloseQuickDialog={closeQuickDialog}
+        />
+      )}
+      {quickDialog?.type === 'production' && (
+        <ModalFrame onClose={() => closeQuickDialog()} className="liare-form-dialog bg-stone-900/60 p-4">
+          <div className="w-full max-w-4xl rounded-2xl bg-[#fbf8f5] p-4 sm:p-6">
+            <NewProductionPage
+              products={products}
+              materials={materials}
+              presetProduct={quickDialog.product}
+              closeLabel="Fechar"
+              onClose={() => closeQuickDialog()}
+              onSaveBatch={batch => {
+                handleSaveProductionBatch(batch);
+                setSyncNotification({ message: 'Produção registrada.', type: 'success' });
+              }}
+            />
+          </div>
+        </ModalFrame>
+      )}
+      {quickDialog?.type === 'material' && (
+        <MaterialModal isOpen material={null}
+          materials={materials} suppliers={suppliers} defaultHourlyRate={settings.defaultHourlyRate}
+          existingCategories={Array.from(new Set(materials.map(m => m.category).filter(Boolean))).sort()}
+          onClose={() => closeQuickDialog()}
+          onSave={material => { handleSaveMaterial(material); closeQuickDialog('Material cadastrado.'); }}
+        />
+      )}
+
       {/* Central quick action menu */}
       {isQuickMoreOpen && (
         <ModalFrame
@@ -2085,7 +2109,6 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               <button
                 type="button"
                 onClick={() => {
-                  setProductionInitialProduct(null);
                   setActiveTab('productions');
                   setIsQuickMoreOpen(false);
                 }}
@@ -2100,10 +2123,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               <button
                 type="button"
                 onClick={() => {
-                  setFilterLowStockInitial(false);
-                  setActiveTab('materials');
-                  setQuickNewMaterialSignal((value) => value + 1);
                   setIsQuickMoreOpen(false);
+                  setQuickDialog({ type: 'material' });
                 }}
                 className="flex items-center gap-2.5 rounded-2xl bg-[#fbf7f2] border border-[#eadfd6] px-3 py-3 text-left text-xs font-semibold text-[#4f4640] active:scale-[0.98]"
               >
