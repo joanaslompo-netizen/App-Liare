@@ -71,13 +71,12 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
           onChange={event=>{const next=event.target.value;setDraft(prev=>({...prev,[item.id]:next}));setFeedback(null);}}/>
         </label>}
        </div>
-       {onLink&&wixStockLines({...order,items:[item]}).map(({item:line})=>{
+       {(onLink||onReserve||onRelease)&&wixStockLines({...order,items:[item]}).map(({item:line})=>{
         const reservation=reservations.find(row=>row.itemId===line.id);
         const product=linkedWixProduct(line,order.id,products,links);
         return <div key={line.id} className="rounded-lg bg-[#fbf8f5] p-2.5">
          {line.id!==item.id&&<p className="mb-1 text-xs font-semibold">{line.name}</p>}
-         <WixRecipeSelect orderId={order.id} item={line} products={products} links={links} reservation={reservation}
-          onLink={productId=>onLink(line.id,productId)} />
+         <p className="text-xs text-stone-600">{product ? `Receita: ${product.name}` : 'Sem receita correspondente. Confira em Ajustes do pedido.'}</p>
          {product||reservation ? <WixStockButtons item={line} available={product?reservableStock(product,legacySales):0} left={left}
           reservation={reservation} onReserve={product&&onReserve?(quantity)=>onReserve(line.id,product.id,quantity):undefined}
           onRelease={onRelease?(quantity)=>onRelease(line.id,quantity):undefined} /> : null}
@@ -94,6 +93,17 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
      </div>}
      {feedback&&<p role={feedback.error?'alert':'status'} className={feedback.error?'text-sm text-rose-800':'text-sm text-emerald-800'}>{feedback.text}</p>}
     </div>
+    {onLink&&order.items.length>0&&<details className="rounded-xl border border-stone-200 p-3 text-sm">
+     <summary className="cursor-pointer font-semibold">Ajustes do pedido</summary>
+     <div className="mt-3 space-y-3">
+      <p className="text-xs text-stone-600">O app vincula a receita pelo nome. Altere aqui só se precisar.</p>
+      {wixStockLines(order).map(({item})=><div key={item.id} className="space-y-1">
+       <p className="text-xs font-semibold">{item.name}</p>
+       <WixRecipeSelect orderId={order.id} item={item} products={products} links={links}
+        reservation={reservations.find(row=>row.itemId===item.id)} onLink={productId=>onLink(item.id,productId)} />
+      </div>)}
+     </div>
+    </details>}
     {history.length>0&&<section aria-label="Histórico de entregas" className="rounded-xl bg-[#fbf8f5] p-3 text-sm">
      <h3 className="font-semibold">Histórico de entregas</h3>
      <ul className="mt-2 divide-y divide-stone-200">{history.slice().reverse().map(batch=><li key={batch.id} className="py-2">

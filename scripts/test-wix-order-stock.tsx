@@ -20,6 +20,14 @@ const settings:AtelierSettings={...DEFAULT_SETTINGS,wixAgreedDeliveryDates:{orde
 ]}};
 const workspace={settings,products:[product],sales:[] as Sale[],stockMovements:[] as StockMovement[],materials:[],purchases:[],suppliers:[]};
 assert.equal(wixOrderForPlanning(order,[product],settings.wixRecipeLinks).items?.[0].productId,product.id);
+const exact={...product,id:'exact',name:'Cubo Personalizado'};
+assert.equal(wixOrderForPlanning(order,[exact]).items?.[0].productId,exact.id);
+assert.equal(wixOrderForPlanning(order,[exact],{'order:cube':''}).items?.[0].productId,exact.id);
+assert.equal(wixOrderForPlanning(order,[exact,{...exact,id:'duplicate'}]).items?.[0].productId,'');
+assert.equal(wixOrderForPlanning(order,[exact,product],settings.wixRecipeLinks).items?.[0].productId,product.id);
+const autoWorkspace={...workspace,products:[exact],settings:{...settings,wixRecipeLinks:{}}};
+assert.equal(applyFinanceCommand(autoWorkspace,{type:'wix_reserve',id:'auto-reserve',date:today,order,itemId:'cube',productId:exact.id,quantity:1}).products[0].currentStock,11);
+
 const reserve={type:'wix_reserve' as const,id:'reserve',date:today,order,itemId:'cube',productId:product.id,quantity:8};
 const reserved=applyFinanceCommand(workspace,reserve);
 assert.equal(reserved.products[0].currentStock,4);
@@ -44,6 +52,9 @@ assert.equal(closed.settings.wixStockReservations?.length,0);
 const duo={...order,id:'duo',items:[{id:'box',name:'Caixa de Presente — Duas Latinhas',quantity:2,sku:'',options:[
  {name:'Aroma da primeira vela',value:'Flor'},{name:'Aroma da segunda vela',value:'Pêssego'},
 ]}]};
+const natal={...product,id:'natal',name:'Latinha 45g Natal — Flor'};
+const classic={...product,id:'classica',name:'Latinha 45 g — Pêssego'};
+assert.deepEqual(wixOrderForPlanning(duo,[natal,classic]).items?.map(item=>item.productId),[natal.id,classic.id]);
 const duoBase={...workspace,settings:{...settings,wixRecipeLinks:{'duo:box-vela-0':product.id,'duo:box-vela-1':product.id}}};
 let duoReserved=applyFinanceCommand(duoBase,{...reserve,id:'duo-a',order:duo,itemId:'box-vela-0',quantity:2});
 duoReserved=applyFinanceCommand(duoReserved,{...reserve,id:'duo-b',order:duo,itemId:'box-vela-1',quantity:2});
@@ -99,7 +110,13 @@ const button=async(scope:ParentNode,label:string)=>{
 try {
  await act(async()=>root.render(<Panel/>));
  assert.equal(document.querySelector('input[type=date]'),null);
+ assert.equal(document.querySelector('select'),null);
  await button(document,'Abrir pedido');
+ const adjustment=select().closest('details')!;
+ assert.equal(adjustment.querySelector('summary')?.textContent,'Ajustes do pedido');
+ assert.equal(adjustment.open,false);
+ await act(async()=>adjustment.querySelector('summary')!.click());
+ assert.equal(adjustment.open,true);
  await act(async()=>{select().value=product.id;select().dispatchEvent(new window.Event('change',{bubbles:true}));});
  assert.equal(record.settings.wixRecipeLinks?.['order:cube'],product.id);
  await button(document.querySelector('dialog')!,'Fechar');

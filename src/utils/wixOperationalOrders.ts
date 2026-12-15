@@ -8,7 +8,7 @@ const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').to
   .replace(/\b45g\b/g,'45 g')
   .replace(/^vela (aromatica 190 g|botanica) /,'botanica ')
   .replace(/^classica ambar /,'classico ambar ');
-export const eligibleWixRecipe=(p:Product)=>!p.isPaused&&!p.isIntermediate&&!p.isCustomRecipe&&!p.isFamilyMother&&!p.kitSlots?.length&&!!p.items.length;
+export const eligibleWixRecipe=(p:Product)=>!p.isPaused&&!p.isIntermediate&&!p.isFamilyMother&&!p.kitSlots?.length&&!!p.items.length;
 export function findWixRecipe(item:WixOperationalItem,products:Product[]) {
  const variants=item.options.filter(x=>/^aroma(s)?$/i.test(x.name.trim())).map(x=>x.value);
  // Configurable kits require an explicit breakdown. Never guess the fragrance.
@@ -61,6 +61,7 @@ export function wixStockLines(order:WixOperationalOrder) {
 }
 export function linkedWixProduct(item:WixOperationalItem,orderId:string,products:Product[],links:Record<string,string>) {
  const key=wixLineKey(orderId,item.id);
- if (Object.hasOwn(links,key)) return products.find(product=>product.id===links[key]&&eligibleWixStockProduct(product));
+ const saved=Object.hasOwn(links,key)?links[key]:'';
+ if (saved) return products.find(product=>product.id===saved&&eligibleWixStockProduct(product));
  return findWixRecipe(item,products);
 }

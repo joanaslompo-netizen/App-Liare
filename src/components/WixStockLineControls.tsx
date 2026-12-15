@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
 import type { Product } from '../types';
-import { eligibleWixStockProduct, linkedWixProduct, type WixOperationalItem } from '../utils/wixOperationalOrders';
+import { eligibleWixStockProduct, findWixRecipe, wixLineKey, type WixOperationalItem } from '../utils/wixOperationalOrders';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
 export function WixRecipeSelect({orderId,item,products,links,reservation,onLink}:{
  orderId:string;item:WixOperationalItem;products:Product[];links:Record<string,string>;
  reservation?:WixStockReservation;onLink:(productId:string)=>void;
 }) {
- const product=linkedWixProduct(item,orderId,products,links);
+ const automatic=findWixRecipe(item,products);
+ const saved=links[wixLineKey(orderId,item.id)] || '';
  const options=products.filter(eligibleWixStockProduct).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
  return <label className="flex flex-wrap items-center gap-2 text-xs text-stone-600">Receita do ateliê
   <select aria-label={`Receita do ateliê: ${item.name}`} disabled={!!reservation}
-   className="max-w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm" value={product?.id??''}
+   className="max-w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm" value={saved}
    onChange={event=>onLink(event.target.value)}>
-   <option value="">Vincular receita ou produto</option>
+   <option value="">{automatic ? `Automática: ${automatic.name}` : 'Automática (sem correspondência)'}</option>
+   {saved&&!options.some(option=>option.id===saved)&&<option value={saved} disabled>Receita vinculada indisponível</option>}
    {options.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
   </select>
   {reservation&&<span>Libere a reserva para trocar o vínculo.</span>}

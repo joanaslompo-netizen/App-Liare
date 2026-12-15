@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { WixOrdersSource } from '../hooks/useWixOrders';
 import type { Material, Product, ProductionProject, Sale } from '../types';
-import { wixStockLines, wixOrderForPlanning } from '../utils/wixOperationalOrders';
+import { wixOrderForPlanning } from '../utils/wixOperationalOrders';
 import { OrderProductionPlanner } from './OrderProductionPlanner';
 import { formatDate } from '../utils/formatters';
 import { deliveryCountdown, isAgreedDeliveryDate, saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
 import { deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInternalDeliveries';
 import { WixOrderWorkDialog } from './WixOrderWorkDialog';
-import { WixRecipeSelect } from './WixStockLineControls';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
@@ -87,12 +86,6 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
     <ul className="my-2 divide-y divide-stone-100">{o.items.map(i=><li className="space-y-1 py-2 text-sm" key={i.id}>
       <strong>{i.quantity} × {i.name}</strong>
       {i.options.length>0&&<p className="text-xs text-stone-600">{i.options.map(d=>d.name+': '+d.value).join(' · ')}</p>}
-      {onRecipeLink&&wixStockLines({...o,items:[i]}).map(({item})=><div key={item.id} className="pt-1">
-       {item.id!==i.id&&<p className="text-xs">{item.name}</p>}
-       <WixRecipeSelect orderId={o.id} item={item} products={products} links={recipeLinks}
-        reservation={stockReservations.find(row=>row.orderId===o.id&&row.itemId===item.id)}
-        onLink={productId=>onRecipeLink(o.id,item.id,productId)} />
-      </div>)}
     </li>)}</ul>
     {partial&&<p className="text-sm text-amber-900">Parte do pedido já foi atendida. Confira na Wix o que ainda falta antes de planejar as quantidades em Projetos.</p>}
     {!!linked.length&&<div className="mb-2 space-y-1 text-sm"><strong>Já tem projeto:</strong>{linked.map(p=><button key={p.id} className="ml-2 underline" type="button" onClick={()=>onOpenProject(p.id)}>{p.name}</button>)}</div>}
