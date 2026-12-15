@@ -32,12 +32,23 @@ export function operationalWixItems(order:WixOperationalOrder):WixOperationalIte
 }
 export function wixOrderForPlanning(order:WixOperationalOrder,products:Product[], overrides:Record<string,string>={}):Sale{
  const items:SaleItem[]=operationalWixItems(order).map(i=>{
-    const explicit=overrides[order.id+':'+i.id];
-    const selected=explicit?products.find(p=>p.id===explicit&&eligibleWixRecipe(p)):findWixRecipe(i,products);
+    const linked=linkedWixProduct(i,order.id,products,overrides);
+    const selected=linked?.items.length ? linked : undefined;
     return {id:i.id,productId:selected?.id||'',productName:i.name+(i.options.length?' · '+i.options.map(o=>o.value).join(' / '):''),quantity:i.quantity,unitPrice:0,unitCost:0,totalCost:0,deliveredQuantity:0};
  });
  const date=order.date?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(order.date)):'';
  return {id:'wix:'+order.id,orderNumber:order.number?Number(order.number):undefined,date,createdAt:order.date,items,productId:items[0]?.productId||'',
   productName:items.map(x=>x.productName).join(', '),customerName:order.customer,quantity:items.reduce((n,x)=>n+x.quantity,0),
   unitPrice:0,unitCost:0,totalRevenue:0,totalCost:0,totalProfit:0,marginPercent:0,commercialStatus:'confirmed',deliveryStatus:'pendente_entrega',channel:'Wix'};
+}
+
+export const eligibleWixStockProduct=(p:Product)=>!p.isPaused&&!p.isIntermediate&&!p.isFamilyMother&&!p.kitSlots?.length;
+export const wixLineKey=(orderId:string,itemId:string)=>orderId+':'+itemId;
+export function wixStockLines(order:WixOperationalOrder) {
+ return order.items.flatMap(parent=>operationalWixItems({...order,items:[parent]}).map(item=>({item,parentId:parent.id})));
+}
+export function linkedWixProduct(item:WixOperationalItem,orderId:string,products:Product[],links:Record<string,string>) {
+ const key=wixLineKey(orderId,item.id);
+ if (Object.hasOwn(links,key)) return products.find(product=>product.id===links[key]&&eligibleWixStockProduct(product));
+ return findWixRecipe(item,products);
 }

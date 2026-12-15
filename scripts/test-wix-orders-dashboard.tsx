@@ -70,12 +70,17 @@ function saveDate(id:string,date:string) {
 }
 flushSync(render);
 assert.match(host.querySelector('summary')?.textContent ?? '', /Entrega hoje/);
+assert.equal(host.querySelector('input[type=date]'),null);
+const editDate=Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='Editar data de entrega')!;
+flushSync(()=>editDate.click());
+assert.equal(host.querySelector<HTMLInputElement>('input[type=date]')?.value,today);
 const remove=Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='Remover data')!;
 flushSync(()=>remove.click());
 assert.equal(dates?.mock,undefined);
 assert.equal(dates?.other,'2026-12-25');
 assert.doesNotMatch(host.querySelector('summary')?.textContent ?? '', /Entrega hoje/);
-assert.equal(host.querySelector<HTMLInputElement>('input[type=date]')?.value,'');
+assert.equal(host.querySelector('input[type=date]'),null);
+assert.match(host.textContent||'',/Adicionar data de entrega/);
 flushSync(()=>root.unmount());
 
 const failed=renderToStaticMarkup(panel(cached.orders,false,'Sem conexão.'));

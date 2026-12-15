@@ -123,6 +123,53 @@ function mergeValue<T>(baseFingerprint: string, local: T, cloud: T): T {
   return fingerprint(local) !== baseFingerprint ? local : cloud;
 }
 
+function mergeWixOrderSettings(base: WorkspaceSyncBase, local: WorkspaceData, cloud: WorkspaceData): AtelierSettings {
+  let previous: Partial<AtelierSettings> = {};
+  try { previous = JSON.parse(base.settings) || {}; } catch { /* legacy data */ }
+  const fields = (settings: Partial<AtelierSettings>) => [settings.wixStockReservations || [], settings.wixInternalDeliveries || {}] as const;
+  const before = canonicalJSON(fields(previous));
+  const left = canonicalJSON(fields(local.settings));
+  const right = canonicalJSON(fields(cloud.settings));
+  const localChanged = before !== left;
+  const cloudChanged = before !== right;
+  const conflict = 'Há alterações de estoque ou entrega dos pedidos Wix em outro aparelho. As reservas foram preservadas; confira a versão mais recente antes de tentar de novo.';
+  if (localChanged && cloudChanged && left !== right) throw new Error(conflict);
+  if (localChanged || cloudChanged) {
+    const cloudProducts = new Map(cloud.products.map(product => [product.id, product]));
+    for (const product of local.products) {
+      const other = cloudProducts.get(product.id);
+      if (other && product.currentStock !== other.currentStock) {
+        let beforeProduct: Product | undefined;
+        try { beforeProduct = JSON.parse(storedFingerprint(base.entities.products[product.id])); } catch { /* new product */ }
+        if (beforeProduct && product.currentStock !== beforeProduct.currentStock && other.currentStock !== beforeProduct.currentStock) throw new Error(conflict);
+      }
+    }
+  }
+  const mergeMap = (key: 'wixRecipeLinks' | 'wixAgreedDeliveryDates') => {
+    const baseMap = previous[key] || {}, localMap = local.settings[key] || {}, cloudMap = cloud.settings[key] || {};
+    const keys = new Set([...Object.keys(baseMap), ...Object.keys(localMap), ...Object.keys(cloudMap)]);
+    return Object.fromEntries([...keys].flatMap(id => {
+      const old = Object.hasOwn(baseMap, id) ? baseMap[id] : undefined;
+      const changed = Object.hasOwn(localMap, id) ? localMap[id] : undefined;
+      const remote = Object.hasOwn(cloudMap, id) ? cloudMap[id] : undefined;
+      const selected = changed !== old ? changed : remote;
+      return selected === undefined ? [] : [[id,selected]];
+    }));
+  };
+  const result = { ...mergeValue(base.settings,local.settings,cloud.settings) };
+  const tracked = localChanged ? local.settings : cloud.settings;
+  if (tracked.wixStockReservations) result.wixStockReservations = tracked.wixStockReservations;
+  else delete result.wixStockReservations;
+  if (tracked.wixInternalDeliveries) result.wixInternalDeliveries = tracked.wixInternalDeliveries;
+  else delete result.wixInternalDeliveries;
+  for (const key of ['wixRecipeLinks','wixAgreedDeliveryDates'] as const) {
+    const map = mergeMap(key);
+    if (Object.keys(map).length) result[key] = map;
+    else delete result[key];
+  }
+  return result;
+}
+
 export function createWorkspaceSyncBase(workspace: WorkspaceData): WorkspaceSyncBase {
   const entities = {} as WorkspaceSyncBase['entities'];
   const lists: Record<WorkspaceEntityKey, Array<{ id: string }>> = {
@@ -209,7 +256,7 @@ export function mergeWorkspaceData(
     suppliers: mergeEntityList(base.entities.suppliers, local.suppliers, cloud.suppliers),
     todos: mergeEntityList(base.entities.todos, local.todos || [], cloud.todos || []),
     paymentMethods: mergeValue(base.paymentMethods, local.paymentMethods || [], cloud.paymentMethods || []),
-    settings: mergeValue(base.settings, local.settings, cloud.settings),
+    settings: mergeWixOrderSettings(base, local, cloud),
   };
   // Recompute reservations with the latest merged stock and other orders. Local
   // receipts/credit releases keep their IDs and are not registered a second time.

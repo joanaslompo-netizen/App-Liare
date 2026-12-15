@@ -58,7 +58,8 @@ import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
 import { WixOrdersView } from './components/WixOrdersView';
 import { changeAgreedDeliveryDate, saoPauloCalendarDate } from './utils/wixAgreedDelivery';
-import { registerWixInternalDelivery } from './utils/wixInternalDeliveries';
+import { activeWixReservations } from './utils/wixStockReservations';
+import { eligibleWixStockProduct, wixLineKey, wixStockLines } from './utils/wixOperationalOrders';
 import { useWixOrders } from './hooks/useWixOrders';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
@@ -925,6 +926,10 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, [materials, canConvertToKit]);
 
   const handleDeleteProduct = useCallback((id: string) => {
+    if (activeWixReservations(workspaceRef.current.settings).some(row=>row.productId===id)) {
+      alert('Há peças reservadas deste produto. Resolva as reservas antes de excluir a receita.');
+      return;
+    }
     setProducts((prev) => prev.filter((p) => p.id !== id).map((p) =>
       p.parentRecipeId === id ? { ...p, parentRecipeId: undefined } : p
     ));
@@ -1690,14 +1695,35 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       source={wixOrders}
       agreedDeliveryDates={settings.wixAgreedDeliveryDates}
       internalDeliveries={settings.wixInternalDeliveries}
-      onRegisterInternalDelivery={(orderId, request) => {
+      recipeLinks={settings.wixRecipeLinks}
+      stockReservations={activeWixReservations(settings)}
+      legacySales={sales}
+      onRecipeLink={(orderId,itemId,productId) => {
+        const order=wixOrders.orders.find(row=>row.id===orderId);
+        if (!order||!wixStockLines(order).some(row=>row.item.id===itemId) ||
+          (productId&&!products.some(product=>product.id===productId&&eligibleWixStockProduct(product)))) return;
+        setSettings(current=>{
+          if (activeWixReservations(current).some(row=>row.orderId===orderId&&row.itemId===itemId)) return current;
+          const key=wixLineKey(orderId,itemId);
+          if(current.wixRecipeLinks?.[key]===productId)return current;
+          return {...current,wixRecipeLinks:{...current.wixRecipeLinks,[key]:productId}};
+        });
+      }}
+      onReserve={async (orderId,itemId,productId,quantity)=>{
         const order=wixOrders.orders.find(row=>row.id===orderId);
         if (!order) throw new Error('O pedido não está mais na lista de abertos.');
-        const previous=workspaceRef.current.settings;
-        const wixInternalDeliveries=registerWixInternalDelivery(previous.wixInternalDeliveries,order,request,saoPauloCalendarDate());
-        if (wixInternalDeliveries===previous.wixInternalDeliveries) return;
-        workspaceRef.current={...workspaceRef.current,settings:{...previous,wixInternalDeliveries}};
-        setSettings(current=>({...current,wixInternalDeliveries}));
+        if (!await handleFinanceAction({type:'wix_reserve',id:crypto.randomUUID(),date:saoPauloCalendarDate(),order,itemId,productId,quantity}))
+          throw new Error('A reserva não foi registrada. Confira o aviso e tente novamente.');
+      }}
+      onRelease={async (orderId,itemId,quantity,disposition='shelf')=>{
+        if (!await handleFinanceAction({type:'wix_reservation_release',id:crypto.randomUUID(),date:saoPauloCalendarDate(),orderId,itemId,quantity,disposition}))
+          throw new Error('A reserva não foi alterada. Confira o aviso e tente novamente.');
+      }}
+      onRegisterInternalDelivery={async (orderId, request) => {
+        const order=wixOrders.orders.find(row=>row.id===orderId);
+        if (!order) throw new Error('O pedido não está mais na lista de abertos.');
+        if(!await handleFinanceAction({type:'wix_internal_delivery',order,request,today:saoPauloCalendarDate()}))
+          throw new Error('A entrega não foi registrada. Confira o aviso e tente novamente.');
       }}
       onSaveAgreedDeliveryDate={(orderId, date) => setSettings(previous => {
         const dates = changeAgreedDeliveryDate(previous.wixAgreedDeliveryDates, orderId, date);

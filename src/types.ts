@@ -1,3 +1,5 @@
+import type { WixOrderOperationsSettings } from "./utils/wixStockReservations";
+
 export type UnitOfMeasure = 
   | 'un'      // Unidade
   | 'm'       // Metro
@@ -550,8 +552,7 @@ export interface ProductionProject {
   updatedAt: string;
 }
 
-export interface AtelierSettings {
-  wixInternalDeliveries?: import("./utils/wixInternalDeliveries").WixInternalDeliveries;
+export interface AtelierSettings extends WixOrderOperationsSettings {
   wixAgreedDeliveryDates?: Record<string, string>;
   creditOrigins?: CreditOrigin[];
   lastOrderNumber?: number;

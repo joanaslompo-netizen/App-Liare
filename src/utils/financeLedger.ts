@@ -1,3 +1,4 @@
+import { applyWixOrderCommand, type WixOrderCommand, type WixOrderOperationsSettings } from './wixStockReservations';
 import { isValidLinePromotion } from './orderLinePromotion';
 import { clearReservations, combineComponents, kitLineFields, kitSignature, pickKit, reserveLine, stockReservations, validPackaging } from './configurableKits';
 import type { CreditCard, Customer, DeliveryEvent, FinancialAccount, FinanceBill, FinanceData, FinanceEntry, Material, Product, Production, Purchase, PurchasePayment, Sale, SaleItem, StockMovement } from '../types';
@@ -69,8 +70,9 @@ export function accountCashEffect(entry: FinanceEntry, finance: FinanceData, acc
 export const accountBalance = (finance: FinanceData, account: string, until = localDateString()) => finance.entries.filter(entry => entry.date <= until).reduce((sum, entry) => sum + accountCashEffect(entry, finance, account), 0);
 export const billBalance = (bill: FinanceBill, finance: FinanceData) => Math.max(0, bill.amountCents - activeEntries(finance).filter(e => e.billId === bill.id && ['expense_payment', 'purchase_payment'].includes(e.kind)).reduce((s, e) => s + e.amountCents, 0));
 
-export interface LedgerWorkspace { sales: Sale[]; products: Product[]; productions?: Production[]; customers?: Customer[]; materials?: Material[]; purchases?: Purchase[]; finance?: FinanceData; stockMovements?: StockMovement[]; settings: { lastOrderNumber?: number }; }
+export interface LedgerWorkspace { sales: Sale[]; products: Product[]; productions?: Production[]; customers?: Customer[]; materials?: Material[]; purchases?: Purchase[]; finance?: FinanceData; stockMovements?: StockMovement[]; settings: WixOrderOperationsSettings & { lastOrderNumber?: number }; }
 export type FinanceCommand =
+  | WixOrderCommand
   | ConsignmentStockCommand
   | { type: 'consignment_payment'; id: string; locationId: string; date: string; amountCents: number; account: string; method: string }
   | { type: 'save_receipt_fee'; creditPercent: number; expectedPercent?: number | null }
@@ -117,6 +119,7 @@ function customDeliveryProduct(sale: Sale, item: SaleItem, id: string, date: str
 }
 
 export function applyFinanceCommand<T extends LedgerWorkspace>(source: T, command: FinanceCommand): T {
+  if (command.type === 'wix_reserve' || command.type === 'wix_reservation_release' || command.type === 'wix_internal_delivery') return applyWixOrderCommand(source, command);
   if (command.type === 'consignment_location' || command.type === 'consignment_send' || command.type === 'consignment_withdraw' || command.type === 'consignment_check' || command.type === 'consignment_adjust' || command.type === 'consignment_reclassify' || command.type === 'consignment_undo') return applyConsignmentStockCommand(source, command);
   if (command.type === 'consignment_payment') {
     const fingerprint = consignmentFingerprint(command);

@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import type { AtelierSettings, Product, Sale, StockMovement } from '../src/types';
+import type { WixOperationalOrder } from '../src/utils/wixOperationalOrders';
+import { wixOrderForPlanning } from '../src/utils/wixOperationalOrders';
+import { applyFinanceCommand } from '../src/utils/financeLedger';
+import { createWorkspaceSyncBase, mergeWorkspaceData } from '../src/services/cloudSync';
+import { DEFAULT_PRODUCTS, DEFAULT_SETTINGS } from '../src/utils/storage';
+
+const order:WixOperationalOrder = { id:'order', number:'42', date:'2026-12-12T00:00:00Z', customer:'',status:'APPROVED',
+ fulfillment:'NOT_FULFILLED',paid:true,items:[{id:'cube',name:'Cubo personalizado',quantity:18,sku:'',options:[]}] };
+const today='2026-12-15';
+const product:Product={...DEFAULT_PRODUCTS[0],id:'recipe-cube',name:'Receita cubo',items:DEFAULT_PRODUCTS[0].items,isCustomRecipe:true,
+ isPaused:false,isIntermediate:false,isFamilyMother:false,kitSlots:undefined,currentStock:12};
+const settings:AtelierSettings={...DEFAULT_SETTINGS,wixRecipeLinks:{'order:cube':product.id},wixInternalDeliveries:{order:[
+ {id:'older',date:today,items:[{itemId:'cube',name:order.items[0].name,quantity:10}]},
+]}};
+const workspace={settings,products:[product],sales:[] as Sale[],stockMovements:[] as StockMovement[],materials:[],purchases:[],suppliers:[]};
+assert.equal(wixOrderForPlanning(order,[product],settings.wixRecipeLinks).items?.[0].productId,product.id);
+const reserve={type:'wix_reserve' as const,id:'reserve',date:today,order,itemId:'cube',productId:product.id,quantity:8};
+const reserved=applyFinanceCommand(workspace,reserve);
+assert.equal(reserved.products[0].currentStock,4);
+assert.equal(reserved.settings.wixStockReservations?.[0].quantity,8);
+assert.equal(reserved.stockMovements[0].quantity,-8);
+assert.equal(reserved.sales.length,0);
+assert.equal(applyFinanceCommand(reserved,reserve),reserved);
+assert.throws(()=>applyFinanceCommand(workspace,{...reserve,quantity:9}),/falta separar/);
+assert.throws(()=>applyFinanceCommand({...workspace,products:[{...product,currentStock:3}]},reserve),/livre na prateleira/);
+const delivered=applyFinanceCommand(reserved,{type:'wix_internal_delivery',order,request:{id:'delivery',date:today,quantities:{cube:5}},today});
+assert.equal(delivered.products[0].currentStock,4);
+assert.equal(delivered.settings.wixStockReservations?.[0].quantity,3);
+assert.equal(delivered.settings.wixInternalDeliveries?.order.length,2);
+assert.equal(order.fulfillment,'NOT_FULFILLED');
+assert.equal(delivered.stockMovements.length,1);
+const released=applyFinanceCommand(delivered,{type:'wix_reservation_release',id:'restock',date:today,orderId:order.id,itemId:'cube',quantity:2,disposition:'shelf'});
+assert.equal(released.products[0].currentStock,6);
+assert.equal(released.settings.wixStockReservations?.[0].quantity,1);
+const closed=applyFinanceCommand(released,{type:'wix_reservation_release',id:'close',date:today,orderId:order.id,itemId:'cube',quantity:1,disposition:'delivered'});
+assert.equal(closed.products[0].currentStock,6);
+assert.equal(closed.settings.wixStockReservations?.length,0);
+const duo={...order,id:'duo',items:[{id:'box',name:'Caixa de Presente — Duas Latinhas',quantity:2,sku:'',options:[
+ {name:'Aroma da primeira vela',value:'Flor'},{name:'Aroma da segunda vela',value:'Pêssego'},
+]}]};
+const duoBase={...workspace,settings:{...settings,wixRecipeLinks:{'duo:box-vela-0':product.id,'duo:box-vela-1':product.id}}};
+let duoReserved=applyFinanceCommand(duoBase,{...reserve,id:'duo-a',order:duo,itemId:'box-vela-0',quantity:2});
+duoReserved=applyFinanceCommand(duoReserved,{...reserve,id:'duo-b',order:duo,itemId:'box-vela-1',quantity:2});
+const deliveredKit=applyFinanceCommand(duoReserved,{type:'wix_internal_delivery',order:duo,request:{id:'kit',date:today,quantities:{box:1}},today});
+assert.deepEqual(deliveredKit.settings.wixStockReservations?.map(row=>row.quantity),[1,1]);
+assert.equal(deliveredKit.products[0].currentStock,8);
+
+const base=createWorkspaceSyncBase(workspace);
+const local={...workspace,settings:{...settings,wixRecipeLinks:{...settings.wixRecipeLinks,'another:item':'other'}}};
+assert.equal(mergeWorkspaceData(base,local,reserved).settings.wixStockReservations?.[0].quantity,8);
+assert.equal(mergeWorkspaceData(base,local,reserved).settings.wixRecipeLinks?.['another:item'],'other');
+assert.throws(()=>mergeWorkspaceData(base,applyFinanceCommand(workspace,{...reserve,quantity:1}),reserved),/outra|outro aparelho/);
+
+const dom=new JSDOM('<div id="app"></div>',{url:'http://localhost',pretendToBeVisual:true});
+const {window}=dom;
+Object.assign(globalThis,{window,document:window.document,HTMLElement:window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
+const {default:React,act}=await import('react');
+const {createRoot}=await import('react-dom/client');
+const {WixOrdersView}=await import('../src/components/WixOrdersView');
+let record=workspace;
+record={...record,settings:{...settings,wixRecipeLinks:{}}};
+function Panel() {
+ const [snapshot,setSnapshot]=React.useState(record);
+ const update=(value:typeof workspace)=>{record=value;setSnapshot(value);};
+ return <WixOrdersView source={{orders:[order],checked:order.date,busy:false,error:'',cached:false,refresh:async()=>{}}}
+  products={snapshot.products} materials={[]} projects={[]} onSaveProject={()=>{}} onOpenProject={()=>{}}
+  onSaveAgreedDeliveryDate={()=>{}} recipeLinks={snapshot.settings.wixRecipeLinks}
+  internalDeliveries={snapshot.settings.wixInternalDeliveries} stockReservations={snapshot.settings.wixStockReservations}
+  onRegisterInternalDelivery={()=>{}} onRecipeLink={(orderId,itemId,id)=>update({...record,settings:{
+   ...record.settings,wixRecipeLinks:{...record.settings.wixRecipeLinks,[orderId+':'+itemId]:id}}})}
+  onReserve={async(_orderId,itemId,productId,quantity)=>update(applyFinanceCommand(record,{...reserve,itemId,productId,quantity}))} />;
+}
+const root=createRoot(document.getElementById('app')!);
+const select=()=>document.querySelector<HTMLSelectElement>('dialog select')!;
+const button=async(scope:ParentNode,label:string)=>{
+ const node=[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.trim()===label);
+ assert.ok(node,label);
+ await act(async()=>node.click());
+};
+try {
+ await act(async()=>root.render(<Panel/>));
+ assert.equal(document.querySelector('input[type=date]'),null);
+ await button(document,'Abrir pedido');
+ await act(async()=>{select().value=product.id;select().dispatchEvent(new window.Event('change',{bubbles:true}));});
+ assert.equal(record.settings.wixRecipeLinks?.['order:cube'],product.id);
+ await button(document.querySelector('dialog')!,'Fechar');
+ // Remount from serialized workspace to simulate leaving the tab and later reloading it.
+ record=JSON.parse(JSON.stringify(record));
+ await act(async()=>root.render(<Panel key="reloaded" />));
+ await button(document,'Abrir pedido');
+ assert.equal(select().value,product.id);
+ await button(document.querySelector('dialog')!,'Reservar');
+ assert.match(document.querySelector('dialog')?.textContent||'',/1 na cesta · 11 livres/);
+ assert.equal(record.products[0].currentStock,11);
+ assert.ok(select().disabled);
+ console.log('Receita persistida, data recolhida, estoque reservado e saída sem dupla baixa.');
+}finally{await act(async()=>root.unmount());window.close();}
