@@ -1,54 +1,28 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { auth } from '../lib/firebase';
+import React, { useMemo, useState } from 'react';
+import type { WixOrdersSource } from '../hooks/useWixOrders';
 import type { Material, Product, ProductionProject } from '../types';
-import { eligibleWixRecipe, findWixRecipe, operationalWixItems, wixOrderForPlanning, type WixOperationalOrder } from '../utils/wixOperationalOrders';
+import { eligibleWixRecipe, findWixRecipe, operationalWixItems, wixOrderForPlanning } from '../utils/wixOperationalOrders';
 import { OrderProductionPlanner } from './OrderProductionPlanner';
 import { formatDate } from '../utils/formatters';
 
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
-const prettyError=(error:string)=>({
- sign_in_required:'Entre na conta da empresa para consultar os pedidos.',not_allowed:'Conta sem autorização para consultar os pedidos.',
- not_configured:'A conexão segura com a Wix ainda não foi habilitada.',wix_permission:'A credencial ainda não tem acesso de leitura aos pedidos na Wix.'
-}[error]||'Não consegui consultar a Wix agora. Tente novamente.');
-
-export function WixOrdersView({products,materials,projects,initialOrderId,onSaveProject,onOpenProject}:{products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
+export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
  onSaveProject:(p:ProductionProject)=>void;onOpenProject:(id:string)=>void;
 }) {
- const [orders,setOrders]=useState<WixOperationalOrder[]>([]);
- const [ready,setReady]=useState(false);
- const [busy,setBusy]=useState(false);
- const [checked,setChecked]=useState('');
- const [error,setError]=useState('');
+ const {orders,checked,busy,error,cached,refresh}=source;
  const [planning,setPlanning]=useState('');
  const [overrides,setOverrides]=useState<Record<string,string>>({});
  const [limit,setLimit]=useState(20);
- const active=useRef<AbortController|null>(null);
  const recipes=useMemo(()=>products.filter(eligibleWixRecipe).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')),[products]);
  const planningRows=useMemo(()=>orders.filter(o=>o.fulfillment==='NOT_FULFILLED').map(o=>wixOrderForPlanning(o,products,overrides)),[orders,products,overrides]);
  const selected=planningRows.find(p=>p.id===planning);
- const query=async()=>{
-   if(active.current&&!active.current.signal.aborted)return;
-   const c=new AbortController();active.current=c;
-   setBusy(true);setError('');
-   try{
-     const token=await auth.currentUser?.getIdToken();
-     if(!token)throw Error('sign_in_required');
-     const raw=await fetch('/api/wix-orders',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:c.signal});
-     const data=await raw.json();
-     if(!raw.ok||!Array.isArray(data.orders))throw Error(data.error||'temporary');
-     if(!c.signal.aborted){setOrders(data.orders);setReady(true);setChecked(data.checkedAt);setLimit(prev=>Math.max(20,prev));}
-   }catch(e){if(!c.signal.aborted)setError(prettyError(e instanceof Error?e.message:''));}
-   finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false);}}
- };
- useEffect(()=>{void query();return()=>{active.current?.abort();active.current=null;};},[]);
- return <section className="space-y-4" aria-label="Pedidos da Wix">
-  <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold">Pedidos da Wix</h2>
-   <p className="text-sm text-stone-600">Os pedidos ficam na Wix. Aqui você consulta e organiza a produção.</p>
-   {checked&&<p className="mt-1 text-xs text-stone-500">Consulta: {new Date(checked).toLocaleString('pt-BR')}</p>}
-  </div><button type="button" className={btn} onClick={()=>void query()} disabled={busy}>Atualizar pedidos</button></header>
-  {busy&&<p role="status">Consultando a Wix…</p>}
-  {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3">{error}{ready?' A lista abaixo é da última consulta.':''}</p>}
-  {!busy&&ready&&!orders.length&&<p className="rounded-xl bg-white p-4">Não há pedidos da Wix aguardando atendimento.</p>}
+ return <section className="space-y-3 rounded-2xl border border-[#e5dad1] bg-[#fbf8f5] p-4 sm:p-5" aria-label="Pedidos em aberto">
+  <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">Pedidos em aberto{checked ? ` · ${orders.length}` : ''}</h2>
+   {checked&&<p className="mt-1 text-xs text-stone-600">{cached||error?'Cópia da última consulta':'Sincronizado'}: {new Date(checked).toLocaleString('pt-BR')}</p>}
+  </div><button type="button" className={btn} onClick={()=>void refresh()} disabled={busy}>{busy?'Sincronizando…':'Sincronizar pedidos'}</button></header>
+  {busy&&!checked&&<p role="status" className="text-sm">Consultando a Wix…</p>}
+  {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">{error}{checked?' Mantive a última lista salva.':''}</p>}
+  {!busy&&checked&&!orders.length&&<p className="rounded-xl bg-white p-4 text-sm">{cached||error?'Não havia pedidos em aberto na última consulta.':'Não há pedidos em aberto na Wix.'}</p>}
   {orders.slice(0,limit).map(o=>{
    const linked=projects.filter(p=>p.sourceSaleIds?.includes('wix:'+o.id));
    const mapped=planningRows.find(p=>p.id==='wix:'+o.id);

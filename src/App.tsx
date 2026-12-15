@@ -56,6 +56,7 @@ import { CustomersView } from './components/CustomersView';
 import { ReportsView } from './components/ReportsView';
 import { SuppliersView } from './components/SuppliersView';
 import { WixOrdersView } from './components/WixOrdersView';
+import { useWixOrders } from './hooks/useWixOrders';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
 import { ExampleSelectorModal } from './components/ExampleSelectorModal';
@@ -150,6 +151,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   const [stockMovements, setStockMovements] = useState<StockMovement[]>(initialData.stockMovements || []);
   const [financeBusy, setFinanceBusy] = useState(false);
   const financeLock = useRef(false);
+  const wixOrders = useWixOrders(wixOrdersOnly, companyOwnerUid);
   const [focusedWixOrderId, setFocusedWixOrderId] = useState('');
   const [workflowSaleId, setWorkflowSaleId] = useState<string | null>(null);
   const [workflowFocus, setWorkflowFocus] = useState<OrderFocus>('overview');
@@ -1670,6 +1672,27 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     setSettings(withDefaultDiscountCodes(preset.settings));
   }, []);
 
+  const wixOrdersPanel = wixOrdersOnly && (activeTab === 'home' || activeTab === 'sales') ? (
+    <WixOrdersView
+      source={wixOrders}
+      products={products}
+      materials={materials}
+      projects={projects}
+      initialOrderId={activeTab === 'sales' ? focusedWixOrderId : undefined}
+      onSaveProject={project => {
+        handleSaveProject(project);
+        setInitialProjectId(project.id);
+        setActiveTab('projects');
+        window.scrollTo(0, 0);
+      }}
+      onOpenProject={id => {
+        setInitialProjectId(id);
+        setActiveTab('projects');
+        window.scrollTo(0, 0);
+      }}
+    />
+  ) : null;
+
   return (
     <div className="min-h-screen bg-[#f6f0e9] text-stone-900 flex flex-col font-sans antialiased selection:bg-[#ead0c3] selection:text-stone-900">
       {/* Sync Status Banner Notification if active */}
@@ -1804,6 +1827,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
               setActiveTab('materials');
             }}
             wixOrdersOnly={wixOrdersOnly}
+            openOrdersPanel={wixOrdersPanel}
             onOpenNewSale={wixOrdersOnly ? undefined : () => {
               setCustomerForNewSale(null);
               setSalesInitialFilter('all');
@@ -1921,10 +1945,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           />
         )}
 
-        {activeTab === 'sales' && wixOrdersOnly && <WixOrdersView products={products} materials={materials} projects={projects} initialOrderId={focusedWixOrderId}
-          onSaveProject={project=>{handleSaveProject(project);setInitialProjectId(project.id);setActiveTab('projects');window.scrollTo(0,0);}}
-          onOpenProject={id=>{setInitialProjectId(id);setActiveTab('projects');window.scrollTo(0,0);}}
-        />}
+        {activeTab === 'sales' && wixOrdersPanel}
         {activeTab === 'sales' && !wixOrdersOnly && (
           <SalesView
             finance={finance}
@@ -1967,6 +1988,11 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
           />
         )}
 
+        {wixOrdersOnly && (activeTab === 'reports' || activeTab === 'finance') && (
+          <p className="mb-4 rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700">
+            Histórico do ateliê. Estes totais não incluem vendas da Wix.
+          </p>
+        )}
         {activeTab === 'reports' && (
           <ReportsView
             sales={sales}

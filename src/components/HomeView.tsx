@@ -29,6 +29,7 @@ interface HomeViewProps {
   onOpenNewProduct?: () => void;
   onOpenNewMaterial?: () => void;
   wixOrdersOnly?: boolean;
+  openOrdersPanel?: React.ReactNode;
   onOpenNewSale?: () => void;
   onOpenNewPurchase?: () => void;
   onOpenPurchase?: (id: string) => void;
@@ -76,7 +77,7 @@ function MoreRows({ expanded, count, onClick }: { expanded: boolean; count: numb
 export const HomeView: React.FC<HomeViewProps> = ({
   consignmentSales = [], consignmentReceivableCents = 0, consignmentPieces = 0, consignmentLocationsCount = 0,
   artisanName, materials, products, purchases, sales, todos, onUpdateTodos,
-  onNavigate, wixOrdersOnly, onOpenNewSale, onOpenNewPurchase, onOpenPurchase, onOpenProduction, onOpenSale,
+  onNavigate, wixOrdersOnly, openOrdersPanel, onOpenNewSale, onOpenNewPurchase, onOpenPurchase, onOpenProduction, onOpenSale,
 }) => {
   const [newTodoText, setNewTodoText] = useState('');
   const [newTodoPriority, setNewTodoPriority] = useState<'high' | 'normal' | 'low'>('normal');
@@ -159,12 +160,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <p className="mt-1.5 text-sm text-[#74675f]">Tudo o que precisa de atenção no ateliê.</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <button id="btn-home-quick-sale" type="button" onClick={() => onOpenNewSale ? onOpenNewSale() : onNavigate('sales')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#b96f55] px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#a15e47]"><Plus className="h-4 w-4" />{wixOrdersOnly ? 'Pedidos da Wix' : 'Novo pedido'}</button>
+          {!wixOrdersOnly && <button id="btn-home-quick-sale" type="button" onClick={() => onOpenNewSale ? onOpenNewSale() : onNavigate('sales')} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#b96f55] px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#a15e47]"><Plus className="h-4 w-4" />Novo pedido</button>}
           <button id="btn-home-quick-production" type="button" onClick={() => openProduction()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dce1d1] bg-[#eef1e6] px-3.5 py-2.5 text-sm font-semibold text-[#52603e] hover:bg-[#e4e9d8]"><Factory className="h-4 w-4" />Registrar produção</button>
           <button id="btn-home-quick-purchase" type="button" onClick={() => onOpenNewPurchase ? onOpenNewPurchase() : onNavigate('purchases')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e5dad1] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#57493f] hover:bg-[#faf5f0]"><ShoppingCart className="h-4 w-4" />Registrar compra</button>
           <button id="btn-home-quick-stock" type="button" onClick={() => onNavigate('materials')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e5dad1] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#57493f] hover:bg-[#faf5f0]"><SlidersHorizontal className="h-4 w-4" />Ajustar estoque</button>
         </div>
       </section>
+
+      {openOrdersPanel}
 
       {incomingPurchases.length > 0 && <section aria-label="Compras aguardando entrega" className={panelClass}>
         <PanelHeading icon={Truck} title="Compras aguardando entrega" count={incomingPurchases.length} />
@@ -195,7 +198,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <MoreRows expanded={showPurchases} count={incomingPurchases.length} onClick={() => setShowPurchases(value => !value)} />
       </section>}
 
-      <section aria-label="Resumo financeiro" className="grid gap-3 sm:grid-cols-3">
+      {!wixOrdersOnly && <section aria-label="Resumo financeiro" className="grid gap-3 sm:grid-cols-3">
         <button id="btn-home-month-sales" type="button" onClick={() => onNavigate('reports')} className="rounded-2xl border border-[#e5dad1] bg-white px-5 py-4 text-left transition-colors hover:border-[#c98a72]">
           <span className="block text-xs font-semibold text-[#74675f]">Vendas de {monthLabel}</span>
           <strong className="mt-1 block text-2xl font-bold tracking-tight text-[#352f2b]">{formatCurrency(monthRevenue)}</strong>
@@ -211,11 +214,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <strong className="mt-1 block text-2xl font-bold tracking-tight text-[#52603e]">{formatCurrency(totalPendingPaymentAmount)}</strong>
           <span className="mt-1 block text-xs text-[#5d684b]">{pendingPayments.length} {pendingPayments.length === 1 ? 'pedido com saldo' : 'pedidos com saldo'}{consignmentReceivableCents > 0 ? ' + repasses de consignação' : ''} · todos os meses</span>
         </button>
-      </section>
+      </section>}
 
       {consignmentLocationsCount > 0 && <button type="button" onClick={() => onNavigate('consignments')} className={`${panelClass} flex w-full flex-wrap items-center justify-between gap-3 text-left`}><span><span className="block font-semibold">Consignações · {consignmentLocationsCount} locais</span><span className="mt-1 block text-sm text-stone-500">{consignmentPieces} peças nos parceiros · {formatCurrency(consignmentReceivableCents / 100)} em repasses a receber</span></span><span className={linkClass}>Ver locais<ArrowRight className="h-4 w-4" /></span></button>}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-5">
+      <div className={wixOrdersOnly ? "space-y-5" : "grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"}>
+        {!wixOrdersOnly && <div className="min-w-0 space-y-5">
           <section className={panelClass}>
             <PanelHeading icon={Truck} title="Próximas entregas" count={pendingDeliveries.length}>
               <button type="button" onClick={() => onNavigate('sales', 'pending_delivery')} className={linkClass}>Ver todos<ArrowRight className="h-3.5 w-3.5" /></button>
@@ -251,10 +254,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>)}</div> : <EmptyState>Pedidos sem falta de peças.</EmptyState>}
             <MoreRows count={productionNeeds.length} expanded={showProduction} onClick={() => setShowProduction(!showProduction)} />
           </section>
-        </div>
+        </div>}
 
-        <div className="min-w-0 space-y-5">
-          <section className={panelClass}>
+        <div className={wixOrdersOnly ? "grid items-start gap-5 lg:grid-cols-2" : "min-w-0 space-y-5"}>
+          {!wixOrdersOnly && <section className={panelClass}>
             <PanelHeading icon={CreditCard} title="Contas a receber" count={pendingPayments.length}>
               <button type="button" onClick={() => onNavigate('sales', 'pending_payment')} className={linkClass}>Ver todos<ArrowRight className="h-3.5 w-3.5" /></button>
             </PanelHeading>
@@ -262,7 +265,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-[#352f2b]">{sale.customerName || 'Cliente sem nome'}</span><span className="mt-1 block text-xs text-[#74675f]">Pedido {sale.orderNumber || 'sem número'}{sale.paymentScheduledDate ? ` · ${formatDate(sale.paymentScheduledDate)}` : ''}</span></span>
               <strong className="shrink-0 text-sm text-[#52603e]">{formatCurrency(getInvoiceTotals(sale).balance)}</strong>
             </button>)}</div> : <EmptyState>Nenhum saldo pendente.</EmptyState>}
-          </section>
+          </section>}
 
           <section className={panelClass}>
             <PanelHeading icon={Package} title="Repor pronta-entrega" count={restockProducts.length} />
