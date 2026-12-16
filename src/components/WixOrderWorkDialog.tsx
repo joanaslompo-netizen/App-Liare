@@ -1,4 +1,3 @@
-import { WixOrderStatusField } from './WixOrderStatusField';
 import React, { useId, useRef, useState } from 'react';
 import { ModalFrame } from './ModalFrame';
 import { formatDate } from '../utils/formatters';
@@ -11,14 +10,13 @@ import { WixRecipeSelect, WixStockButtons } from './WixStockLineControls';
 
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
 const input='w-full min-w-0 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base';
-export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[],links={},legacySales=[],reservations=[],onLink,onReserve,onRelease,onFinalStatusSaved}:{
+export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[],links={},legacySales=[],reservations=[],onLink,onReserve,onRelease}:{
   order:WixOperationalOrder;history:InternalDelivery[];onClose:()=>void;
   onRegister:(request:{id:string;date:string;quantities:Record<string,number>})=>void|Promise<void>;
   products?:Product[]; links?:Record<string,string>; legacySales?:Sale[]; reservations?:WixStockReservation[];
   onLink?:(itemId:string,productId:string)=>void;
   onReserve?:(itemId:string,productId:string,quantity:number)=>Promise<void>;
   onRelease?:(itemId:string,quantity:number)=>Promise<void>;
-  onFinalStatusSaved?:(label:string)=>void;
 }) {
   const today=saoPauloCalendarDate();
   const formId=useId();
@@ -37,7 +35,6 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
       <p className="mt-1 text-sm text-stone-600">{remaining===0&&order.items.length?'Todas as unidades registradas como entregues no app.':remaining===1?'1 unidade a entregar':`${remaining} unidades a entregar`}</p></div>
      <button type="button" onClick={onClose} className={btn}>Fechar</button>
     </header>
-    {onFinalStatusSaved&&<WixOrderStatusField id={order.id} onFinalSaved={onFinalStatusSaved}/>}
     <form id={formId} aria-label="Registrar entrega interna" onSubmit={async event=>{
      event.preventDefault();
      if (submitting.current) return;

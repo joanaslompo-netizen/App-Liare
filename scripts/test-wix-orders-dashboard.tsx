@@ -43,7 +43,7 @@ assert.deepEqual(operationalWixItems(cached.orders[0]).map(i=>[i.name,i.quantity
 ]);
 const noop = () => {};
 const panel=(orders: WixOperationalOrder[],busy:boolean,error = '', agreedDeliveryDates?:Record<string,string>, onSaveAgreedDeliveryDate?:(id:string,date:string)=>void) => <WixOrdersView source={{orders,checked:checkedAt,busy,cached:true,error,refresh:async()=>{}}}
- agreedDeliveryDates={agreedDeliveryDates} onSaveAgreedDeliveryDate={onSaveAgreedDeliveryDate}
+ onRegisterInternalDelivery={noop} agreedDeliveryDates={agreedDeliveryDates} onSaveAgreedDeliveryDate={onSaveAgreedDeliveryDate}
  products={[]} materials={[]} projects={[]} onSaveProject={noop} onOpenProject={noop} />;
 const page=renderToStaticMarkup(<HomeView artisanName="Joana" atelierName="LIARE" wixOrdersOnly openOrdersPanel={panel(cached.orders,true)}
  materials={[]} products={[]} purchases={[]} sales={[]} todos={[]} onUpdateTodos={noop} onNavigate={noop}/>);
@@ -74,6 +74,14 @@ function saveDate(id:string,date:string) {
 flushSync(render);
 assert.match(host.querySelector('summary')?.textContent ?? '', /Entrega hoje/);
 assert.equal(host.querySelector('input[type=date]'),null);
+const card=host.querySelector('article')!;
+const summary=card.querySelector('summary')!;
+const details=summary.parentElement as HTMLDetailsElement;
+assert.equal(details.open,false);
+assert.equal(card.querySelector('[aria-label="Status do pedido #321"]')?.closest('details'),null);
+assert.ok(details.querySelector('[aria-label="Abrir pedido #321"]'));
+flushSync(()=>summary.click());
+assert.equal(details.open,true);
 const editDate=Array.from(host.querySelectorAll('button')).find(button=>button.textContent==='Editar data de entrega')!;
 flushSync(()=>editDate.click());
 assert.equal(host.querySelector<HTMLInputElement>('input[type=date]')?.value,today);

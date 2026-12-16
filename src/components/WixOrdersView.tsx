@@ -6,6 +6,7 @@ import { OrderProductionPlanner } from './OrderProductionPlanner';
 import { formatDate } from '../utils/formatters';
 import { deliveryCountdown, isAgreedDeliveryDate, saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
 import { deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInternalDeliveries';
+import { WixOrderStatusField, type requestOrderStatus } from './WixOrderStatusField';
 import { WixOrderWorkDialog } from './WixOrderWorkDialog';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
@@ -32,8 +33,8 @@ function AgreedDeliveryField({date,onSave}:{date:string;onSave:(date:string)=>vo
 }
 const noLinks: Record<string,string>={};
 const noReservations: WixStockReservation[]=[];
-export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject,agreedDeliveryDates,onSaveAgreedDeliveryDate,internalDeliveries,onRegisterInternalDelivery,recipeLinks=noLinks,onRecipeLink,stockReservations=noReservations,legacySales=[],onReserve,onRelease}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
- internalDeliveries?:WixInternalDeliveries;
+export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject,agreedDeliveryDates,onSaveAgreedDeliveryDate,internalDeliveries,onRegisterInternalDelivery,recipeLinks=noLinks,onRecipeLink,stockReservations=noReservations,legacySales=[],onReserve,onRelease,loadStatus}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
+ internalDeliveries?:WixInternalDeliveries;loadStatus?:typeof requestOrderStatus;
  recipeLinks?:Record<string,string>;onRecipeLink?:(orderId:string,itemId:string,productId:string)=>void;
  stockReservations?:WixStockReservation[];legacySales?:Sale[];
  onReserve?:(orderId:string,itemId:string,productId:string,quantity:number)=>Promise<void>;
@@ -74,6 +75,11 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
   {busy&&!checked&&<p role="status" className="text-sm">Consultando a Wix…</p>}
   {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">{error}{checked?' Mantive a última lista salva.':''}</p>}
   {!busy&&checked&&!orders.length&&<p className="rounded-xl bg-white p-4 text-sm">{cached||error?'Não havia pedidos em aberto na última consulta.':'Não há pedidos em aberto na Wix.'}</p>}
+  {finishedNotice&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+   <p role="status">{finishedNotice}</p>
+   <a className="mt-1 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
+    href={ownerOrderPanel}>Abrir painel para enviar o WhatsApp manualmente</a>
+  </div>}
   {orders.slice(0,limit).map(o=>{
    const linked=projects.filter(p=>p.sourceSaleIds?.includes('wix:'+o.id));
    const mapped=planningRows.find(p=>p.id==='wix:'+o.id);
@@ -82,9 +88,9 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    const deliveryDate=isAgreedDeliveryDate(rawDate) ? rawDate : '';
    const countdown=deliveryDate ? deliveryCountdown(deliveryDate,today) : null;
    const history=deliveriesForOrder(internalDeliveries,o.id);
-   return <article key={o.id} className="flex flex-wrap items-start gap-2 rounded-xl border border-stone-200 bg-white p-4">
-    <details open={o.id===initialOrderId?true:undefined} className="min-w-0 basis-56 flex-1">
-    <summary className="cursor-pointer"><strong>#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span>
+   return <article key={o.id} className="grid min-w-0 items-start gap-3 rounded-xl border border-stone-200 bg-white p-3 grid-cols-[minmax(0,1fr)_minmax(7.75rem,40%)] sm:grid-cols-[minmax(0,1fr)_13rem] sm:px-4">
+    <details open={o.id===initialOrderId?true:undefined} className="min-w-0">
+    <summary className="cursor-pointer break-words"><strong className="underline decoration-stone-300 underline-offset-2">#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span>
      {countdown&&<span className={`mt-1 block text-sm font-medium ${countdown.overdue?'text-[#a44132]':'text-[#65514c]'}`}>Entrega combinada: <time dateTime={deliveryDate}>{formatDate(deliveryDate)}</time> · {countdown.label === 'Amanhã' ? <strong className="font-bold">{countdown.label}</strong> : countdown.label}</span>}
      {history.length>0&&<span className="mt-1 block text-xs font-semibold text-[#65514c]">Entrega registrada no app</span>}
     </summary>
@@ -94,15 +100,20 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
     </li>)}</ul>
     {partial&&<p className="text-sm text-amber-900">Parte do pedido já foi atendida. Confira na Wix o que ainda falta antes de planejar as quantidades em Projetos.</p>}
     {!!linked.length&&<div className="mb-2 space-y-1 text-sm"><strong>Já tem projeto:</strong>{linked.map(p=><button key={p.id} className="ml-2 underline" type="button" onClick={()=>onOpenProject(p.id)}>{p.name}</button>)}</div>}
+    <div className="flex flex-wrap items-center gap-2">
+    {onRegisterInternalDelivery&&<button className={btn} type="button" onClick={()=>setWorkOrderId(o.id)} aria-label={`Abrir pedido #${o.number||'–'}`}>Abrir pedido</button>}
     {!partial&&o.items.some(item=>item.packingGift!==true)&&<button type="button" className={btn} onClick={()=>{
      if(linked.length&&!confirm('Já existe um projeto para este pedido. Abrir outro planejamento?'))return;
      setPlanning('wix:'+o.id);
     }}>Planejar produção</button>}
-    </details>
-    <div className="flex flex-wrap items-center justify-end gap-1 sm:max-w-[55%]">
-     {onSaveAgreedDeliveryDate&&<AgreedDeliveryField date={deliveryDate} onSave={date=>onSaveAgreedDeliveryDate(o.id,date)} />}
-     {onRegisterInternalDelivery&&<button className={btn} type="button" onClick={()=>setWorkOrderId(o.id)} aria-label={`Abrir pedido #${o.number||'–'}`}>Abrir pedido</button>}
     </div>
+    {onSaveAgreedDeliveryDate&&<AgreedDeliveryField date={deliveryDate} onSave={date=>onSaveAgreedDeliveryDate(o.id,date)} />}
+    </details>
+    <WixOrderStatusField id={o.id} number={o.number||'–'} checked={checked} load={loadStatus}
+     onFinalSaved={label=>{
+      setFinishedNotice(`Pedido #${o.number||'–'} confirmado: ${label}.`);
+      void refresh();
+     }} />
    </article>;
   })}
   {orders.length>limit&&<button type="button" className={btn} onClick={()=>setLimit(n=>n+20)}>Ver mais pedidos</button>}
@@ -120,19 +131,9 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
      }}>{disposition==='shelf'?'Devolver à prateleira':'Dar saída (foi entregue)'}</button>)}
    </div>)}
   </details>}
-  {finishedNotice&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
-   <p role="status">{finishedNotice}</p>
-   <a className="mt-1 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
-    href={ownerOrderPanel}>Abrir painel para enviar o WhatsApp manualmente</a>
-  </div>}
   {reservationNotice&&<p role="status" className="text-sm">{reservationNotice}</p>}
   {workOrder&&onRegisterInternalDelivery&&<WixOrderWorkDialog order={workOrder}
    history={deliveriesForOrder(internalDeliveries,workOrder.id)} onClose={()=>setWorkOrderId('')}
-   onFinalStatusSaved={label=>{
-    setFinishedNotice(`Pedido #${workOrder.number||'–'} confirmado: ${label}.`);
-    setWorkOrderId('');
-    void refresh();
-   }}
    onRegister={request=>onRegisterInternalDelivery(workOrder.id,request)}
    products={products} links={recipeLinks} legacySales={legacySales}
    reservations={stockReservations.filter(row=>row.orderId===workOrder.id)}

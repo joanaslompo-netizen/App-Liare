@@ -18,14 +18,20 @@ const load=async(_id:string,update?:{status:Status;stage:Stage})=>{
 };
 const button=(text:string)=>[...document.querySelectorAll('button')].find(x=>x.textContent===text);
 const click=async(text:string)=>{const b=button(text);assert.ok(b,text);await act(async()=>b.click());};
+const choose=async(stage:Stage)=>{
+ const select=document.querySelector('select')!;
+ assert.equal(select.getAttribute('aria-label'),'Status do pedido #321');
+ assert.equal(select.disabled,false);
+ await act(async()=>{select.value=stage;select.dispatchEvent(new window.Event('change',{bubbles:true}));});
+};
 try{
- await act(async()=>root.render(<WixOrderStatusField id='test' load={load} onFinalSaved={s=>done=s}/>));
+ await act(async()=>root.render(<WixOrderStatusField id='test' number='321' load={load} onFinalSaved={s=>done=s}/>));
  assert.match(document.body.textContent||'',/Em separação/);
- await click('Marcar como entregue');
+ await choose('entregue');
  assert.match(document.body.textContent||'',/todos os itens/);
  await click('Cancelar');
  assert.deepEqual(changed,[]);
- await click('Marcar como entregue');
+ await choose('entregue');
  await click('Confirmar');
  assert.deepEqual(changed,['entregue']);
  assert.equal(done,'Entregue');
