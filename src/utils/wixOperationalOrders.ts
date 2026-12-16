@@ -2,7 +2,7 @@ import type { Product, Sale, SaleItem } from '../types';
 import { isAgreedDeliveryDate } from './wixAgreedDelivery';
 import { deliveredCounts, deliveriesForOrder, type WixInternalDeliveries } from './wixInternalDeliveries';
 import type { WixStockReservation } from './wixStockReservations';
-export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;options:{name:string;value:string}[]};
+export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;packingGift?:true;options:{name:string;value:string}[]};
 export type WixOperationalOrder={id:string;number:string;date:string;customer:string;status:string;fulfillment:string;paid:boolean;items:WixOperationalItem[]};
 const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
   .replace(/\b45g\b/g,'45 g')
@@ -41,7 +41,7 @@ type WixPlanningProgress = {
 export function wixOrderForPlanning(order:WixOperationalOrder,products:Product[], overrides:Record<string,string>={}, progress:WixPlanningProgress={}):Sale{
  const delivered=deliveredCounts(deliveriesForOrder(progress.internalDeliveries,order.id));
  const reservations=new Map((progress.stockReservations ?? []).filter(row=>row.orderId===order.id).map(row=>[row.itemId,row]));
- const items:SaleItem[]=wixStockLines(order).map(({item:i,parentId})=>{
+ const items:SaleItem[]=wixStockLines(order).filter(({item})=>item.packingGift!==true).map(({item:i,parentId})=>{
     const linked=linkedWixProduct(i,order.id,products,overrides);
     const selected=linked?.items.length ? linked : undefined;
     const reservation=reservations.get(i.id);

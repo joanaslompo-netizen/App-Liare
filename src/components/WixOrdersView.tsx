@@ -9,6 +9,7 @@ import { deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInte
 import { WixOrderWorkDialog } from './WixOrderWorkDialog';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
+const ownerOrderPanel='https://liare-painel-de-pedidos.joanaslompo.chatgpt.site/';
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
 function AgreedDeliveryField({date,onSave}:{date:string;onSave:(date:string)=>void}) {
  const [editing,setEditing]=useState(false);
@@ -46,6 +47,7 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
  const [workOrderId,setWorkOrderId]=useState('');
  const workOrder=orders.find(order=>order.id===workOrderId);
  const [reservationNotice,setReservationNotice]=useState('');
+ const [finishedNotice,setFinishedNotice]=useState('');
  const [limit,setLimit]=useState(20);
  const [today,setToday]=useState(saoPauloCalendarDate);
  useEffect(()=>{
@@ -65,7 +67,10 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
  return <section className="space-y-3 rounded-2xl border border-[#e5dad1] bg-[#fbf8f5] p-4 sm:p-5" aria-label="Pedidos em aberto">
   <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">Pedidos em aberto{checked ? ` · ${orders.length}` : ''}</h2>
    {checked&&<p className="mt-1 text-xs text-stone-600">{cached||error?'Cópia da última consulta':'Sincronizado'}: {new Date(checked).toLocaleString('pt-BR')}</p>}
-  </div><button type="button" className={btn} onClick={()=>void refresh()} disabled={busy}>{busy?'Sincronizando…':'Sincronizar pedidos'}</button></header>
+  </div><div className="flex flex-wrap items-center gap-3">
+   <a href={ownerOrderPanel} target="_blank" rel="noopener noreferrer" className="text-xs font-medium underline underline-offset-2">Avisos no WhatsApp</a>
+   <button type="button" className={btn} onClick={()=>void refresh()} disabled={busy}>{busy?'Sincronizando…':'Sincronizar pedidos'}</button>
+  </div></header>
   {busy&&!checked&&<p role="status" className="text-sm">Consultando a Wix…</p>}
   {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">{error}{checked?' Mantive a última lista salva.':''}</p>}
   {!busy&&checked&&!orders.length&&<p className="rounded-xl bg-white p-4 text-sm">{cached||error?'Não havia pedidos em aberto na última consulta.':'Não há pedidos em aberto na Wix.'}</p>}
@@ -89,7 +94,7 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
     </li>)}</ul>
     {partial&&<p className="text-sm text-amber-900">Parte do pedido já foi atendida. Confira na Wix o que ainda falta antes de planejar as quantidades em Projetos.</p>}
     {!!linked.length&&<div className="mb-2 space-y-1 text-sm"><strong>Já tem projeto:</strong>{linked.map(p=><button key={p.id} className="ml-2 underline" type="button" onClick={()=>onOpenProject(p.id)}>{p.name}</button>)}</div>}
-    {!partial&&o.items.length>0&&<button type="button" className={btn} onClick={()=>{
+    {!partial&&o.items.some(item=>item.packingGift!==true)&&<button type="button" className={btn} onClick={()=>{
      if(linked.length&&!confirm('Já existe um projeto para este pedido. Abrir outro planejamento?'))return;
      setPlanning('wix:'+o.id);
     }}>Planejar produção</button>}
@@ -115,9 +120,19 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
      }}>{disposition==='shelf'?'Devolver à prateleira':'Dar saída (foi entregue)'}</button>)}
    </div>)}
   </details>}
+  {finishedNotice&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+   <p role="status">{finishedNotice}</p>
+   <a className="mt-1 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
+    href={ownerOrderPanel}>Abrir painel para enviar o WhatsApp manualmente</a>
+  </div>}
   {reservationNotice&&<p role="status" className="text-sm">{reservationNotice}</p>}
   {workOrder&&onRegisterInternalDelivery&&<WixOrderWorkDialog order={workOrder}
    history={deliveriesForOrder(internalDeliveries,workOrder.id)} onClose={()=>setWorkOrderId('')}
+   onFinalStatusSaved={label=>{
+    setFinishedNotice(`Pedido #${workOrder.number||'–'} confirmado: ${label}.`);
+    setWorkOrderId('');
+    void refresh();
+   }}
    onRegister={request=>onRegisterInternalDelivery(workOrder.id,request)}
    products={products} links={recipeLinks} legacySales={legacySales}
    reservations={stockReservations.filter(row=>row.orderId===workOrder.id)}

@@ -13,6 +13,15 @@ const openFulfillment=new Set(['NOT_FULFILLED','PARTIALLY_FULFILLED']);
 const safeOptions=x=>{const parts=[x?.plainText,x?.colorInfo,x?.modifierChoice];return {
   name:textValue(x?.name),value:parts.map(y=>textValue(y)||textValue(y?.name)||textValue(y?.value)).find(Boolean)||''
 };};
+const postcardTitle='Cartão Postal de Natal LIARE – Brinde';
+const zeroPrice=x=>typeof x?.amount==='string'&&/^0(?:\.0+)?$/.test(x.amount);
+export function isChristmasPackingGift(line){
+ const name=textValue(line?.productName);
+ // The checkout creates this exact non-catalog, zero-original-price line.
+ // Free samples, and the paid postcard even after discounts, are not this gift.
+ return name===postcardTitle&&!line?.catalogReference?.catalogItemId&&
+  zeroPrice(line?.priceBeforeDiscounts??line?.price)&&zeroPrice(line?.price);
+}
 export function summarize(raw){
   if(!safeId(raw?.id)||raw.demo||raw.archived||!allowedStatus.has(raw.status)||!openFulfillment.has(raw.fulfillmentStatus))return null;
   const date=iso(raw.purchasedDate)||iso(raw.createdDate);
@@ -21,7 +30,7 @@ export function summarize(raw){
     const quantity=x?.quantity;
     if(!Number.isInteger(quantity)||quantity<1||quantity>100000)return [];
     return [{id:safeId(x.id)||String(i+1),name:textValue(x.productName)||'Item sem nome',quantity,
-      sku:txt(x.physicalProperties?.sku,100),
+      sku:txt(x.physicalProperties?.sku,100),...(isChristmasPackingGift(x)?{packingGift:true}:{}),
       options:(Array.isArray(x.descriptionLines)?x.descriptionLines:[]).slice(0,12).map(safeOptions).filter(d=>d.name&&d.value)}];
   });
   return {id:raw.id,number:stringNumber(raw.number),date,customer:name,status:raw.status,fulfillment:raw.fulfillmentStatus,paid:raw.paymentStatus==='PAID',items};

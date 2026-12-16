@@ -1,3 +1,4 @@
+import { WixOrderStatusField } from './WixOrderStatusField';
 import React, { useId, useRef, useState } from 'react';
 import { ModalFrame } from './ModalFrame';
 import { formatDate } from '../utils/formatters';
@@ -10,13 +11,14 @@ import { WixRecipeSelect, WixStockButtons } from './WixStockLineControls';
 
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
 const input='w-full min-w-0 rounded-lg border border-stone-300 bg-white px-2 py-2 text-base';
-export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[],links={},legacySales=[],reservations=[],onLink,onReserve,onRelease}:{
+export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[],links={},legacySales=[],reservations=[],onLink,onReserve,onRelease,onFinalStatusSaved}:{
   order:WixOperationalOrder;history:InternalDelivery[];onClose:()=>void;
   onRegister:(request:{id:string;date:string;quantities:Record<string,number>})=>void|Promise<void>;
   products?:Product[]; links?:Record<string,string>; legacySales?:Sale[]; reservations?:WixStockReservation[];
   onLink?:(itemId:string,productId:string)=>void;
   onReserve?:(itemId:string,productId:string,quantity:number)=>Promise<void>;
   onRelease?:(itemId:string,quantity:number)=>Promise<void>;
+  onFinalStatusSaved?:(label:string)=>void;
 }) {
   const today=saoPauloCalendarDate();
   const formId=useId();
@@ -35,6 +37,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
       <p className="mt-1 text-sm text-stone-600">{remaining===0&&order.items.length?'Todas as unidades registradas como entregues no app.':remaining===1?'1 unidade a entregar':`${remaining} unidades a entregar`}</p></div>
      <button type="button" onClick={onClose} className={btn}>Fechar</button>
     </header>
+    {onFinalStatusSaved&&<WixOrderStatusField id={order.id} onFinalSaved={onFinalStatusSaved}/>}
     <form id={formId} aria-label="Registrar entrega interna" onSubmit={async event=>{
      event.preventDefault();
      if (submitting.current) return;
@@ -62,6 +65,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
        return <li key={item.id} className="space-y-2 py-3"><div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
          <p className="break-words text-sm font-semibold">{item.name}</p>
+         {item.packingGift===true&&<p className="text-xs font-semibold text-[#7d4053]">Brinde: incluir na embalagem.</p>}
          {!!item.options.length&&<p className="break-words text-xs text-stone-600">{item.options.map(option=>`${option.name}: ${option.value}`).join(' · ')}</p>}
          <p className="mt-1 text-sm">{item.quantity} no pedido · {delivered} entregues · {left} faltam</p>
         </div>
@@ -71,7 +75,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
           onChange={event=>{const next=event.target.value;setDraft(prev=>({...prev,[item.id]:next}));setFeedback(null);}}/>
         </label>}
        </div>
-       {(onLink||onReserve||onRelease)&&wixStockLines({...order,items:[item]}).map(({item:line})=>{
+       {item.packingGift!==true&&(onLink||onReserve||onRelease)&&wixStockLines({...order,items:[item]}).map(({item:line})=>{
         const reservation=reservations.find(row=>row.itemId===line.id);
         const product=linkedWixProduct(line,order.id,products,links);
         return <div key={line.id} className="rounded-lg bg-[#fbf8f5] p-2.5">
@@ -93,11 +97,11 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
      </div>}
      {feedback&&<p role={feedback.error?'alert':'status'} className={feedback.error?'text-sm text-rose-800':'text-sm text-emerald-800'}>{feedback.text}</p>}
     </div>
-    {onLink&&order.items.length>0&&<details className="rounded-xl border border-stone-200 p-3 text-sm">
+    {onLink&&order.items.some(item=>item.packingGift!==true)&&<details className="rounded-xl border border-stone-200 p-3 text-sm">
      <summary className="cursor-pointer font-semibold">Ajustes do pedido</summary>
      <div className="mt-3 space-y-3">
       <p className="text-xs text-stone-600">O app vincula a receita pelo nome. Altere aqui só se precisar.</p>
-      {wixStockLines(order).map(({item})=><div key={item.id} className="space-y-1">
+      {wixStockLines(order).filter(({item})=>item.packingGift!==true).map(({item})=><div key={item.id} className="space-y-1">
        <p className="text-xs font-semibold">{item.name}</p>
        <WixRecipeSelect orderId={order.id} item={item} products={products} links={links}
         reservation={reservations.find(row=>row.itemId===item.id)} onLink={productId=>onLink(item.id,productId)} />

@@ -30,7 +30,7 @@ export function writeWixOrderSnapshot(store: Pick<Storage, 'setItem' | 'removeIt
       checkedAt: snapshot.checkedAt,
       orders: snapshot.orders.map(o => ({
         id: o.id, number: o.number, date: o.date, customer: '', status: o.status, fulfillment: o.fulfillment, paid: o.paid,
-        items: o.items.map(i => ({ id: i.id, name: i.name, quantity: i.quantity, sku: i.sku,
+        items: o.items.map(i => ({ id: i.id, name: i.name, quantity: i.quantity, sku: i.sku, ...(i.packingGift===true?{packingGift:true}:{}),
           options: i.options.filter(opt => aroma.test(opt.name.trim())) })),
       })),
     }));
