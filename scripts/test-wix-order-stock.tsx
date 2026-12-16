@@ -102,6 +102,11 @@ function Panel() {
 }
 const root=createRoot(document.getElementById('app')!);
 const select=()=>document.querySelector<HTMLSelectElement>('dialog select')!;
+const expandOrder=async()=>{
+ const summary=document.querySelector('article summary') as HTMLElement;
+ assert.ok(summary);
+ await act(async()=>summary.click());
+};
 const button=async(scope:ParentNode,label:string)=>{
  const node=[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.trim()===label);
  assert.ok(node,label);
@@ -110,7 +115,8 @@ const button=async(scope:ParentNode,label:string)=>{
 try {
  await act(async()=>root.render(<Panel/>));
  assert.equal(document.querySelector('input[type=date]'),null);
- assert.equal(document.querySelector('select'),null);
+ assert.equal(document.querySelector('select')?.getAttribute('aria-label'),`Status do pedido #${order.number}`);
+ await expandOrder();
  await button(document,'Abrir pedido');
  const adjustment=select().closest('details')!;
  assert.equal(adjustment.querySelector('summary')?.textContent,'Ajustes do pedido');
@@ -123,6 +129,7 @@ try {
  // Remount from serialized workspace to simulate leaving the tab and later reloading it.
  record=JSON.parse(JSON.stringify(record));
  await act(async()=>root.render(<Panel key="reloaded" />));
+ await expandOrder();
  await button(document,'Abrir pedido');
  assert.equal(select().value,product.id);
  await button(document.querySelector('dialog')!,'Reservar');
@@ -133,6 +140,7 @@ try {
  record=applyFinanceCommand(record,{...reserve,id:'reserve-two-for-planner',quantity:2});
  const beforePlanning=JSON.stringify(record);
  await act(async()=>root.render(<Panel key="with-three-reserved" />));
+ await expandOrder();
  await button(document,'Planejar produção');
  const planner=document.querySelector('dialog')!;
  assert.equal(planner.querySelector<HTMLInputElement>('input[type="number"]')?.value,'5');
