@@ -14,7 +14,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
   order:WixOperationalOrder;history:InternalDelivery[];onClose:()=>void;
   onRegister:(request:{id:string;date:string;quantities:Record<string,number>})=>void|Promise<void>;
   products?:Product[]; links?:Record<string,string>; legacySales?:Sale[]; reservations?:WixStockReservation[];
-  onLink?:(itemId:string,productId:string)=>void;
+  onLink?:(itemId:string,productId:string,remember?:boolean)=>void;
   onReserve?:(itemId:string,productId:string,quantity:number)=>Promise<void>;
   onRelease?:(itemId:string,quantity:number)=>Promise<void>;
 }) {
@@ -74,7 +74,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
        </div>
        {item.packingGift!==true&&(onLink||onReserve||onRelease)&&wixStockLines({...order,items:[item]}).map(({item:line})=>{
         const reservation=reservations.find(row=>row.itemId===line.id);
-        const product=linkedWixProduct(line,order.id,products,links);
+        const product=linkedWixProduct(line,order.id,products,links,reservation?.productId);
         return <div key={line.id} className="rounded-lg bg-[#fbf8f5] p-2.5">
          {line.id!==item.id&&<p className="mb-1 text-xs font-semibold">{line.name}</p>}
          <p className="text-xs text-stone-600">{product ? `Receita: ${product.name}` : 'Sem receita correspondente. Confira em Ajustes do pedido.'}</p>
@@ -97,11 +97,11 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
     {onLink&&order.items.some(item=>item.packingGift!==true)&&<details className="rounded-xl border border-stone-200 p-3 text-sm">
      <summary className="cursor-pointer font-semibold">Ajustes do pedido</summary>
      <div className="mt-3 space-y-3">
-      <p className="text-xs text-stone-600">O app vincula a receita pelo nome. Altere aqui só se precisar.</p>
+      <p className="text-xs text-stone-600">O app usa a receita salva para o produto ou procura pelo nome. Ajuste aqui só se precisar.</p>
       {wixStockLines(order).filter(({item})=>item.packingGift!==true).map(({item})=><div key={item.id} className="space-y-1">
        <p className="text-xs font-semibold">{item.name}</p>
        <WixRecipeSelect orderId={order.id} item={item} products={products} links={links}
-        reservation={reservations.find(row=>row.itemId===item.id)} onLink={productId=>onLink(item.id,productId)} />
+        reservation={reservations.find(row=>row.itemId===item.id)} onLink={(productId,remember)=>onLink(item.id,productId,remember)} />
       </div>)}
      </div>
     </details>}

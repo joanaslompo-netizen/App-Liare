@@ -1,25 +1,32 @@
 import React, { useState } from 'react';
 import type { Product } from '../types';
-import { eligibleWixStockProduct, findWixRecipe, wixLineKey, type WixOperationalItem } from '../utils/wixOperationalOrders';
+import { eligibleWixStockProduct, findWixRecipe, linkedWixProduct, wixCatalogRecipe, wixCatalogRecipeKey, wixLineKey, type WixOperationalItem } from '../utils/wixOperationalOrders';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
 export function WixRecipeSelect({orderId,item,products,links,reservation,onLink}:{
  orderId:string;item:WixOperationalItem;products:Product[];links:Record<string,string>;
- reservation?:WixStockReservation;onLink:(productId:string)=>void;
+ reservation?:WixStockReservation;onLink:(productId:string,remember?:boolean)=>void;
 }) {
  const automatic=findWixRecipe(item,products);
- const saved=links[wixLineKey(orderId,item.id)] || '';
+ const remembered=wixCatalogRecipe(item,products,links);
+ const chosen=linkedWixProduct(item,orderId,products,links,reservation?.productId);
+ const saved=reservation?.productId||links[wixLineKey(orderId,item.id)] || '';
  const options=products.filter(eligibleWixStockProduct).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
- return <label className="flex flex-wrap items-center gap-2 text-xs text-stone-600">Receita do ateliê
+ return <div className="space-y-1"><label className="flex flex-wrap items-center gap-2 text-xs text-stone-600">Receita do ateliê
   <select aria-label={`Receita do ateliê: ${item.name}`} disabled={!!reservation}
    className="max-w-full rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm" value={saved}
    onChange={event=>onLink(event.target.value)}>
-   <option value="">{automatic ? `Automática: ${automatic.name}` : 'Automática (sem correspondência)'}</option>
+   <option value="">{remembered ? `Salva para o produto: ${remembered.name}` : automatic ? `Automática: ${automatic.name}` : 'Automática (sem correspondência)'}</option>
    {saved&&!options.some(option=>option.id===saved)&&<option value={saved} disabled>Receita vinculada indisponível</option>}
    {options.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
   </select>
   {reservation&&<span>Libere a reserva para trocar o vínculo.</span>}
- </label>;
+ </label>
+ {wixCatalogRecipeKey(item)&&chosen&&(remembered?.id===chosen.id
+  ? <p className="text-xs text-emerald-800">Receita salva para os próximos pedidos deste produto.</p>
+  : <button type="button" className="px-0 py-1 text-xs font-semibold text-[#7d4053] underline"
+    onClick={()=>onLink(chosen.id,true)}>Usar esta receita nos próximos pedidos deste produto</button>)}
+ </div>;
 }
 
 export function WixStockButtons({item,available,left,reservation,onReserve,onRelease}:{

@@ -59,7 +59,7 @@ import { SuppliersView } from './components/SuppliersView';
 import { WixOrdersView } from './components/WixOrdersView';
 import { changeAgreedDeliveryDate, saoPauloCalendarDate } from './utils/wixAgreedDelivery';
 import { activeWixReservations } from './utils/wixStockReservations';
-import { eligibleWixStockProduct, wixLineKey, wixStockLines } from './utils/wixOperationalOrders';
+import { eligibleWixStockProduct, saveWixRecipeLink, wixStockLines } from './utils/wixOperationalOrders';
 import { useWixOrders } from './hooks/useWixOrders';
 import { SettingsModal } from './components/SettingsModal';
 import { AtelierManagement } from './components/AtelierManagement';
@@ -1698,15 +1698,17 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
       recipeLinks={settings.wixRecipeLinks}
       stockReservations={activeWixReservations(settings)}
       legacySales={sales}
-      onRecipeLink={(orderId,itemId,productId) => {
+      onRecipeLink={(orderId,itemId,productId,remember) => {
         const order=wixOrders.orders.find(row=>row.id===orderId);
-        if (!order||!wixStockLines(order).some(row=>row.item.id===itemId) ||
+        const item=order&&wixStockLines(order).find(row=>row.item.id===itemId)?.item;
+        if (!item||item.packingGift===true ||
           (productId&&!products.some(product=>product.id===productId&&eligibleWixStockProduct(product)))) return;
         setSettings(current=>{
-          if (activeWixReservations(current).some(row=>row.orderId===orderId&&row.itemId===itemId)) return current;
-          const key=wixLineKey(orderId,itemId);
-          if(current.wixRecipeLinks?.[key]===productId)return current;
-          return {...current,wixRecipeLinks:{...current.wixRecipeLinks,[key]:productId}};
+          const reserved=activeWixReservations(current).find(row=>row.orderId===orderId&&row.itemId===itemId);
+          if(reserved&&(!remember||reserved.productId!==productId))return current;
+          const previous=current.wixRecipeLinks||{};
+          const links=saveWixRecipeLink(previous,orderId,item,productId,remember);
+          return links===previous?current:{...current,wixRecipeLinks:links};
         });
       }}
       onReserve={async (orderId,itemId,productId,quantity)=>{

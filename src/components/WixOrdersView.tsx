@@ -35,7 +35,7 @@ const noLinks: Record<string,string>={};
 const noReservations: WixStockReservation[]=[];
 export function WixOrdersView({source,products,materials,projects,initialOrderId,onSaveProject,onOpenProject,agreedDeliveryDates,onSaveAgreedDeliveryDate,internalDeliveries,onRegisterInternalDelivery,recipeLinks=noLinks,onRecipeLink,stockReservations=noReservations,legacySales=[],onReserve,onRelease,loadStatus}:{source:WixOrdersSource;products:Product[];materials:Material[];projects:ProductionProject[];initialOrderId?:string;
  internalDeliveries?:WixInternalDeliveries;loadStatus?:typeof requestOrderStatus;
- recipeLinks?:Record<string,string>;onRecipeLink?:(orderId:string,itemId:string,productId:string)=>void;
+ recipeLinks?:Record<string,string>;onRecipeLink?:(orderId:string,itemId:string,productId:string,remember?:boolean)=>void;
  stockReservations?:WixStockReservation[];legacySales?:Sale[];
  onReserve?:(orderId:string,itemId:string,productId:string,quantity:number)=>Promise<void>;
  onRelease?:(orderId:string,itemId:string,quantity:number,disposition?:'shelf'|'delivered')=>Promise<void>;
@@ -137,7 +137,7 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    onRegister={request=>onRegisterInternalDelivery(workOrder.id,request)}
    products={products} links={recipeLinks} legacySales={legacySales}
    reservations={stockReservations.filter(row=>row.orderId===workOrder.id)}
-   onLink={onRecipeLink?(itemId,productId)=>onRecipeLink(workOrder.id,itemId,productId):undefined}
+   onLink={onRecipeLink?(itemId,productId,remember)=>onRecipeLink(workOrder.id,itemId,productId,remember):undefined}
    onReserve={onReserve?(itemId,productId,quantity)=>onReserve(workOrder.id,itemId,productId,quantity):undefined}
    onRelease={onRelease?(itemId,quantity)=>onRelease(workOrder.id,itemId,quantity):undefined} />}
   {selected&&<OrderProductionPlanner key={selected.id} sale={selected} sales={planningRows.filter(o=>o.id===selected.id||!projects.some(p=>p.sourceSaleIds?.includes(o.id)))}

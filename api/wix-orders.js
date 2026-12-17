@@ -13,6 +13,17 @@ const openFulfillment=new Set(['NOT_FULFILLED','PARTIALLY_FULFILLED']);
 const safeOptions=x=>{const parts=[x?.plainText,x?.colorInfo,x?.modifierChoice];return {
   name:textValue(x?.name),value:parts.map(y=>textValue(y)||textValue(y?.name)||textValue(y?.value)).find(Boolean)||''
 };};
+const storesApp='215238eb-22a5-4c36-9e7b-e7c08025e04e';
+function stableCatalogKey(line){
+ const ref=line?.catalogReference, id=safeId(ref?.catalogItemId);
+ if(!id||ref.appId!==storesApp)return '';
+ const options=ref.options;
+ if(options!=null&&(typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='variantId')))return '';
+ const variant=safeId(options?.variantId);
+ if(options?.variantId&&!variant)return '';
+ if(!variant&&Array.isArray(line.descriptionLines)&&line.descriptionLines.some(row=>{const option=safeOptions(row);return option.name&&option.value;}))return '';
+ return id.toLowerCase()+':'+(variant?variant.toLowerCase():'');
+}
 const postcardTitle='Cartão Postal de Natal LIARE – Brinde';
 const zeroPrice=x=>typeof x?.amount==='string'&&/^0(?:\.0+)?$/.test(x.amount);
 export function isChristmasPackingGift(line){
@@ -29,7 +40,8 @@ export function summarize(raw){
   const items=(Array.isArray(raw.lineItems)?raw.lineItems:[]).slice(0,150).flatMap((x,i)=>{
     const quantity=x?.quantity;
     if(!Number.isInteger(quantity)||quantity<1||quantity>100000)return [];
-    return [{id:safeId(x.id)||String(i+1),name:textValue(x.productName)||'Item sem nome',quantity,
+    const catalogKey=stableCatalogKey(x);
+    return [{...(catalogKey?{catalogKey}:{}),id:safeId(x.id)||String(i+1),name:textValue(x.productName)||'Item sem nome',quantity,
       sku:txt(x.physicalProperties?.sku,100),...(isChristmasPackingGift(x)?{packingGift:true}:{}),
       options:(Array.isArray(x.descriptionLines)?x.descriptionLines:[]).slice(0,12).map(safeOptions).filter(d=>d.name&&d.value)}];
   });

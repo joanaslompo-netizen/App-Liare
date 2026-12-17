@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import type { AtelierSettings, Material, Product, ProductionProject, Sale, StockMovement } from '../src/types';
 import type { WixOperationalOrder } from '../src/utils/wixOperationalOrders';
-import { wixOrderForPlanning } from '../src/utils/wixOperationalOrders';
+import { linkedWixProduct, saveWixRecipeLink, wixOrderForPlanning } from '../src/utils/wixOperationalOrders';
 import { planRowsForOrder } from '../src/utils/orderProductionPlan';
 import { applyFinanceCommand } from '../src/utils/financeLedger';
 import { createWorkspaceSyncBase, mergeWorkspaceData } from '../src/services/cloudSync';
 import { DEFAULT_PRODUCTS, DEFAULT_SETTINGS } from '../src/utils/storage';
 
 const order:WixOperationalOrder = { id:'order', number:'42', date:'2026-12-12T00:00:00Z', customer:'',status:'APPROVED',
- fulfillment:'NOT_FULFILLED',paid:true,items:[{id:'cube',name:'Cubo personalizado',quantity:18,sku:'',options:[]}] };
+ fulfillment:'NOT_FULFILLED',paid:true,items:[{id:'cube',name:'Cubo personalizado',quantity:18,sku:'',catalogKey:'cubo-wix:',options:[]}] };
 const today='2026-12-15';
 const deadline='2026-12-20';
 const wax={id:'wax',name:'Cera de coco',category:'Cera',unit:'g'} as Material;
@@ -49,6 +49,16 @@ assert.equal(released.settings.wixStockReservations?.[0].quantity,1);
 const closed=applyFinanceCommand(released,{type:'wix_reservation_release',id:'close',date:today,orderId:order.id,itemId:'cube',quantity:1,disposition:'delivered'});
 assert.equal(closed.products[0].currentStock,6);
 assert.equal(closed.settings.wixStockReservations?.length,0);
+const remembered=saveWixRecipeLink({},order.id,order.items[0],product.id,true);
+const futureOrder={...order,id:'future',items:[{...order.items[0],id:'another-line',name:'Novo nome na loja'}]};
+assert.equal(wixOrderForPlanning(futureOrder,[product],remembered).items?.[0].productId,product.id);
+assert.equal(wixOrderForPlanning(futureOrder,[product],JSON.parse(JSON.stringify(remembered))).items?.[0].productId,product.id);
+assert.equal(linkedWixProduct({...futureOrder.items[0],catalogKey:'cubo-wix:chocolate'},futureOrder.id,[product],remembered),undefined);
+assert.equal(linkedWixProduct({...futureOrder.items[0],catalogKey:undefined},futureOrder.id,[product],remembered),undefined);
+assert.equal(linkedWixProduct(futureOrder.items[0],futureOrder.id,[{...product,isPaused:true}],remembered),undefined);
+assert.equal(linkedWixProduct(futureOrder.items[0],futureOrder.id,[exact,product],{...remembered,'future:another-line':exact.id})?.id,exact.id);
+assert.equal(linkedWixProduct(futureOrder.items[0],futureOrder.id,[exact,product],remembered,exact.id)?.id,exact.id);
+assert.equal(applyFinanceCommand({...workspace,settings:{...settings,wixRecipeLinks:remembered}},{...reserve,order:futureOrder,itemId:'another-line',id:'future-reserve',quantity:1}).products[0].currentStock,11);
 const duo={...order,id:'duo',items:[{id:'box',name:'Caixa de Presente — Duas Latinhas',quantity:2,sku:'',options:[
  {name:'Aroma da primeira vela',value:'Flor'},{name:'Aroma da segunda vela',value:'Pêssego'},
 ]}]};
@@ -96,8 +106,8 @@ function Panel() {
   agreedDeliveryDates={snapshot.settings.wixAgreedDeliveryDates}
   onSaveAgreedDeliveryDate={()=>{}} recipeLinks={snapshot.settings.wixRecipeLinks}
   internalDeliveries={snapshot.settings.wixInternalDeliveries} stockReservations={snapshot.settings.wixStockReservations}
-  onRegisterInternalDelivery={()=>{}} onRecipeLink={(orderId,itemId,id)=>update({...record,settings:{
-   ...record.settings,wixRecipeLinks:{...record.settings.wixRecipeLinks,[orderId+':'+itemId]:id}}})}
+  onRegisterInternalDelivery={()=>{}} onRecipeLink={(orderId,itemId,id,remember)=>update({...record,settings:{
+   ...record.settings,wixRecipeLinks:saveWixRecipeLink(record.settings.wixRecipeLinks||{},orderId,order.items.find(i=>i.id===itemId)!,id,remember)}})}
   onReserve={async(_orderId,itemId,productId,quantity)=>update(applyFinanceCommand(record,{...reserve,itemId,productId,quantity}))} />;
 }
 const root=createRoot(document.getElementById('app')!);
@@ -125,6 +135,9 @@ try {
  assert.equal(adjustment.open,true);
  await act(async()=>{select().value=product.id;select().dispatchEvent(new window.Event('change',{bubbles:true}));});
  assert.equal(record.settings.wixRecipeLinks?.['order:cube'],product.id);
+ await button(document.querySelector('dialog')!,'Usar esta receita nos próximos pedidos deste produto');
+ assert.equal(record.settings.wixRecipeLinks?.['catalog:cubo-wix:'],product.id);
+ assert.match(document.querySelector('dialog')!.textContent!,/Receita salva para os próximos pedidos/);
  await button(document.querySelector('dialog')!,'Fechar');
  // Remount from serialized workspace to simulate leaving the tab and later reloading it.
  record=JSON.parse(JSON.stringify(record));

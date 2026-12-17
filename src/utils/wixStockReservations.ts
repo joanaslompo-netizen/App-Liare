@@ -64,7 +64,7 @@ export function applyWixOrderCommand<T extends Workspace>(source:T,command:WixOr
   const matches=wixStockLines(order).filter(value=>value.item.id===command.itemId);
   const line=matches[0];
   if(matches.length!==1||!line||!Number.isSafeInteger(line.item.quantity))throw new Error('Confira a linha do pedido.');
-  const product=linkedWixProduct(line.item,order.id,source.products,source.settings.wixRecipeLinks||{});
+  const product=linkedWixProduct(line.item,order.id,source.products,source.settings.wixRecipeLinks||{},row?.productId);
   if(!product||product.id!==command.productId||row&&row.productId!==product.id)throw new Error('Vincule o produto correto antes de reservar.');
   const delivered=deliveredCounts(deliveriesForOrder(source.settings.wixInternalDeliveries,order.id)).get(line.parentId)??0;
   const left=line.item.quantity-delivered-(row?.quantity??0);

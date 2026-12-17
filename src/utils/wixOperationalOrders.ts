@@ -2,7 +2,7 @@ import type { Product, Sale, SaleItem } from '../types';
 import { isAgreedDeliveryDate } from './wixAgreedDelivery';
 import { deliveredCounts, deliveriesForOrder, type WixInternalDeliveries } from './wixInternalDeliveries';
 import type { WixStockReservation } from './wixStockReservations';
-export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;packingGift?:true;options:{name:string;value:string}[]};
+export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;catalogKey?:string;packingGift?:true;options:{name:string;value:string}[]};
 export type WixOperationalOrder={id:string;number:string;date:string;customer:string;status:string;fulfillment:string;paid:boolean;items:WixOperationalItem[]};
 const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
   .replace(/\b45g\b/g,'45 g')
@@ -42,9 +42,9 @@ export function wixOrderForPlanning(order:WixOperationalOrder,products:Product[]
  const delivered=deliveredCounts(deliveriesForOrder(progress.internalDeliveries,order.id));
  const reservations=new Map((progress.stockReservations ?? []).filter(row=>row.orderId===order.id).map(row=>[row.itemId,row]));
  const items:SaleItem[]=wixStockLines(order).filter(({item})=>item.packingGift!==true).map(({item:i,parentId})=>{
-    const linked=linkedWixProduct(i,order.id,products,overrides);
-    const selected=linked?.items.length ? linked : undefined;
     const reservation=reservations.get(i.id);
+    const linked=linkedWixProduct(i,order.id,products,overrides,reservation?.productId);
+    const selected=linked?.items.length ? linked : undefined;
     return {id:i.id,productId:selected?.id||'',productName:i.name+(i.options.length?' · '+i.options.map(o=>o.value).join(' / '):''),quantity:i.quantity,unitPrice:0,unitCost:0,totalCost:0,deliveredQuantity:delivered.get(parentId)??0,
       reservedQuantity:reservation?.parentId===parentId ? reservation.quantity : 0};
  });
@@ -59,9 +59,21 @@ export const wixLineKey=(orderId:string,itemId:string)=>orderId+':'+itemId;
 export function wixStockLines(order:WixOperationalOrder) {
  return order.items.flatMap(parent=>operationalWixItems({...order,items:[parent]}).map(item=>({item,parentId:parent.id})));
 }
-export function linkedWixProduct(item:WixOperationalItem,orderId:string,products:Product[],links:Record<string,string>) {
+export const wixCatalogRecipeKey=(item:WixOperationalItem)=>item.packingGift!==true&&typeof item.catalogKey==='string'&&
+ /^[a-z0-9-]{1,80}:[a-z0-9-]{0,80}$/.test(item.catalogKey) ? 'catalog:'+item.catalogKey : '';
+export function wixCatalogRecipe(item:WixOperationalItem,products:Product[],links:Record<string,string>) {
+ const key=wixCatalogRecipeKey(item);
+ const id=key&&Object.hasOwn(links,key)?links[key]:'';
+ return id?products.find(p=>p.id===id&&eligibleWixStockProduct(p)):undefined;
+}
+export function linkedWixProduct(item:WixOperationalItem,orderId:string,products:Product[],links:Record<string,string>,reservedProductId?:string) {
  const key=wixLineKey(orderId,item.id);
- const saved=Object.hasOwn(links,key)?links[key]:'';
- if (saved) return products.find(product=>product.id===saved&&eligibleWixStockProduct(product));
- return findWixRecipe(item,products);
+ const saved=reservedProductId||(Object.hasOwn(links,key)?links[key]:'');
+ if(saved)return products.find(p=>p.id===saved&&eligibleWixStockProduct(p));
+ return wixCatalogRecipe(item,products,links)??findWixRecipe(item,products);
+}
+export function saveWixRecipeLink(links:Record<string,string>,orderId:string,item:WixOperationalItem,productId:string,remember=false){
+ const key=wixLineKey(orderId,item.id), catalog=remember&&wixCatalogRecipeKey(item);
+ if(links[key]===productId&&(!catalog||!productId||links[catalog]===productId))return links;
+ return {...links,[key]:productId,...(catalog&&productId?{[catalog]:productId}:{})};
 }
