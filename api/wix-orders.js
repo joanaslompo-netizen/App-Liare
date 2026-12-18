@@ -33,10 +33,22 @@ export function isChristmasPackingGift(line){
  return name===postcardTitle&&!line?.catalogReference?.catalogItemId&&
   zeroPrice(line?.priceBeforeDiscounts??line?.price)&&zeroPrice(line?.price);
 }
+// Billing contact is the buyer; shipping/pickup may belong to someone else.
+function buyerWhatsAppNumber(value){
+ const raw=typeof value==='string'?value.trim():'';
+ if(!/^\+?[0-9 ()\t.-]{8,40}$/.test(raw))return '';
+ let digits=raw.replace(/\D/g,'');
+ const explicit=raw.startsWith('+')||digits.startsWith('00');
+ if(digits.startsWith('00'))digits=digits.slice(2);
+ if(!explicit&&(digits.length===10||digits.length===11))digits='55'+digits;
+ if(digits.startsWith('55'))return /^55[1-9]{2}(?:9\d{8}|[2-8]\d{7})$/.test(digits)?digits:'';
+ return explicit&&/^[1-9]\d{7,14}$/.test(digits)?digits:'';
+}
 export function summarize(raw){
   if(!safeId(raw?.id)||raw.demo||raw.archived||!allowedStatus.has(raw.status)||!openFulfillment.has(raw.fulfillmentStatus))return null;
   const date=iso(raw.purchasedDate)||iso(raw.createdDate);
   const name=txt(raw.billingInfo?.contactDetails?.firstName,60);
+  const whatsappNumber=buyerWhatsAppNumber(raw.billingInfo?.contactDetails?.phone);
   const items=(Array.isArray(raw.lineItems)?raw.lineItems:[]).slice(0,150).flatMap((x,i)=>{
     const quantity=x?.quantity;
     if(!Number.isInteger(quantity)||quantity<1||quantity>100000)return [];
@@ -45,7 +57,7 @@ export function summarize(raw){
       sku:txt(x.physicalProperties?.sku,100),...(isChristmasPackingGift(x)?{packingGift:true}:{}),
       options:(Array.isArray(x.descriptionLines)?x.descriptionLines:[]).slice(0,12).map(safeOptions).filter(d=>d.name&&d.value)}];
   });
-  return {id:raw.id,number:stringNumber(raw.number),date,customer:name,status:raw.status,fulfillment:raw.fulfillmentStatus,paid:raw.paymentStatus==='PAID',items};
+  return {id:raw.id,number:stringNumber(raw.number),date,customer:name,...(whatsappNumber?{whatsappNumber}:{}),status:raw.status,fulfillment:raw.fulfillmentStatus,paid:raw.paymentStatus==='PAID',items};
 }
 export const createHandler = (env,call,webApiKey) => async (req,res)=>{
   res.setHeader('Cache-Control','private, no-store, max-age=0');
@@ -85,3 +97,4 @@ export const createHandler = (env,call,webApiKey) => async (req,res)=>{
 let publicApiKey;
 try{publicApiKey=JSON.parse(readFileSync(new URL('../firebase-applet-config.json',import.meta.url),'utf8')).apiKey;}catch{}
 export default createHandler(process.env,(...args)=>fetch(...args),publicApiKey);
+
