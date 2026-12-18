@@ -7,6 +7,7 @@ import { formatDate } from '../utils/formatters';
 import { deliveryCountdown, isAgreedDeliveryDate, saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
 import { deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInternalDeliveries';
 import { WixOrderStatusField, type requestOrderStatus } from './WixOrderStatusField';
+import { WixOrderWhatsAppLink } from './WixOrderWhatsAppLink';
 import { WixOrderWorkDialog } from './WixOrderWorkDialog';
 import type { WixStockReservation } from '../utils/wixStockReservations';
 
@@ -48,7 +49,7 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
  const [workOrderId,setWorkOrderId]=useState('');
  const workOrder=orders.find(order=>order.id===workOrderId);
  const [reservationNotice,setReservationNotice]=useState('');
- const [finishedNotice,setFinishedNotice]=useState('');
+ const [finishedNotice,setFinishedNotice]=useState<{text:string;whatsappNumber?:string}|null>(null);
  const [limit,setLimit]=useState(20);
  const [today,setToday]=useState(saoPauloCalendarDate);
  useEffect(()=>{
@@ -76,7 +77,8 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
   {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">{error}{checked?' Mantive a última lista salva.':''}</p>}
   {!busy&&checked&&!orders.length&&<p className="rounded-xl bg-white p-4 text-sm">{cached||error?'Não havia pedidos em aberto na última consulta.':'Não há pedidos em aberto na Wix.'}</p>}
   {finishedNotice&&<div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
-   <p role="status">{finishedNotice}</p>
+   <p role="status">{finishedNotice.text}</p>
+   <WixOrderWhatsAppLink number={finishedNotice.whatsappNumber} />
    <a className="mt-1 inline-block underline underline-offset-2" target="_blank" rel="noopener noreferrer"
     href={ownerOrderPanel}>Abrir painel para enviar o WhatsApp manualmente</a>
   </div>}
@@ -107,11 +109,12 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
      setPlanning('wix:'+o.id);
     }}>Planejar produção</button>}
     </div>
+    <WixOrderWhatsAppLink number={o.whatsappNumber} missing={cached?'Sincronize para consultar o telefone do pedido.':'Sem telefone do comprador na Wix.'} />
     {onSaveAgreedDeliveryDate&&<AgreedDeliveryField date={deliveryDate} onSave={date=>onSaveAgreedDeliveryDate(o.id,date)} />}
     </details>
     <WixOrderStatusField id={o.id} number={o.number||'–'} checked={checked} load={loadStatus}
      onFinalSaved={label=>{
-      setFinishedNotice(`Pedido #${o.number||'–'} confirmado: ${label}.`);
+      setFinishedNotice({text:`Pedido #${o.number||'–'} confirmado: ${label}.`,whatsappNumber:o.whatsappNumber});
       void refresh();
      }} />
    </article>;
@@ -144,3 +147,4 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    products={products} materials={materials} onClose={()=>setPlanning('')} onSave={p=>{setPlanning('');onSaveProject(p);}} />}
  </section>;
 }
+
