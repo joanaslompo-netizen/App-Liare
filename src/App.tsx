@@ -46,7 +46,8 @@ import {
 import { formatNumber, getUnitConversionMultiplier, isBirthdayInMonth } from './utils/formatters';
 import { AtelierPreset } from './utils/presets';
 import { HomeView } from './components/HomeView';
-import { MaterialsView, MaterialModal } from './components/MaterialsView';
+import { MaterialModal } from './components/MaterialsView';
+import { StockView } from './components/StockView';
 import { ProductsView } from './components/ProductsView';
 import { ProjectsView } from './components/ProjectsView';
 import { PurchasesView } from './components/PurchasesView';
@@ -845,6 +846,57 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
   }, [products]);
 
   const handleQuickStockChange = useCallback((id: string, delta: number) => { void handleFinanceAction({type:'stock_adjust',materialId:id,delta,date:new Date().toLocaleDateString('sv-SE'),id:crypto.randomUUID()}); }, [handleFinanceAction]);
+
+  const handleInventoryStockSave = useCallback((kind: 'product' | 'material', id: string, quantity: number, monthlyCheck: boolean) => {
+    const date = new Date().toLocaleDateString('sv-SE');
+    if (kind === 'material') {
+      const current = workspaceRef.current.materials.find(item => item.id === id);
+      if (!current) return;
+      const previousQuantity = Number(current.currentStock || 0);
+      setMaterials(previous => previous.map(item => item.id === id ? {
+        ...item,
+        currentStock: quantity,
+        ...(monthlyCheck ? { lastStocktakeAt: date } : {}),
+        updatedAt: date,
+      } : item));
+      if (previousQuantity !== quantity) setStockMovements(previous => [...previous, {
+        id: crypto.randomUUID(), date, targetId: id, type: 'material',
+        quantity: quantity - previousQuantity,
+        reason: monthlyCheck ? 'Conferência geral' : 'Ajuste de estoque',
+        note: `${previousQuantity} → ${quantity}`,
+      }]);
+      return;
+    }
+    const current = workspaceRef.current.products.find(item => item.id === id);
+    if (!current) return;
+    const previousQuantity = Number(current.currentStock || 0);
+    setProducts(previous => previous.map(item => item.id === id ? {
+      ...item,
+      currentStock: quantity,
+      ...(monthlyCheck ? { lastStocktakeAt: date } : {}),
+      updatedAt: date,
+    } : item));
+    if (previousQuantity !== quantity) setStockMovements(previous => [...previous, {
+      id: crypto.randomUUID(), date, targetId: id, type: 'product',
+      quantity: quantity - previousQuantity,
+      reason: monthlyCheck ? 'Conferência geral' : 'Ajuste de estoque',
+      note: `${previousQuantity} → ${quantity}`,
+    }]);
+  }, []);
+
+  const handleToggleMonthlyStocktake = useCallback((kind: 'product' | 'material', id: string, enabled: boolean) => {
+    const date = new Date().toLocaleDateString('sv-SE');
+    if (kind === 'material') {
+      setMaterials(previous => previous.map(item => item.id === id
+        ? { ...item, monthlyStocktakeEnabled: enabled, updatedAt: date }
+        : item));
+      return;
+    }
+    setProducts(previous => previous.map(item => item.id === id
+      ? { ...item, monthlyStocktakeEnabled: enabled, updatedAt: date }
+      : item));
+  }, []);
+
 
   // Produz um lote de um material feito no ateliê: consome os ingredientes
   // da receita e adiciona o rendimento ao estoque do próprio material.
@@ -1895,7 +1947,8 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
         )}
 
         {activeTab === 'materials' && (
-          <MaterialsView
+          <StockView
+            products={products}
             stockMovements={stockMovements}
             materials={materials}
             defaultHourlyRate={settings.defaultHourlyRate}
@@ -1906,6 +1959,9 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             onProduceMaterial={handleProduceMaterial}
             onOpenPurchaseHistory={() => setActiveTab('purchases')}
             filterLowStockInitial={filterLowStockInitial}
+            onSaveStock={handleInventoryStockSave}
+            onToggleMonthlyStocktake={handleToggleMonthlyStocktake}
+            onOpenProducts={() => setActiveTab('products')}
           />
         )}
 
@@ -2244,7 +2300,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             className={`flex min-h-14 flex-col items-center justify-start pt-1 gap-0.5 text-[10px] sm:text-xs font-semibold transition-colors ${activeTab === 'materials' || activeTab === 'purchases' || activeTab === 'suppliers' ? 'text-[#b96f55]' : 'text-[#8a817a]'}`}
           >
             <Package className="w-5 h-5" />
-            <span>Materiais</span>
+            <span>Estoque</span>
           </button>
 
           <button
