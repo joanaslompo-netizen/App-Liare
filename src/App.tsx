@@ -884,6 +884,17 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
     }]);
   }, []);
 
+  const handleResetStocktake = useCallback(() => {
+    // Reset only the checklist metadata. Keep stock balances, movements and inclusion settings.
+    const clearCheck = <T extends { lastStocktakeAt?: string },>(item: T): T => {
+      if (!item.lastStocktakeAt) return item;
+      const { lastStocktakeAt, ...rest } = item;
+      return rest as T;
+    };
+    setMaterials(previous => previous.map(clearCheck));
+    setProducts(previous => previous.map(clearCheck));
+  }, []);
+
   const handleToggleMonthlyStocktake = useCallback((kind: 'product' | 'material', id: string, enabled: boolean) => {
     const date = new Date().toLocaleDateString('sv-SE');
     if (kind === 'material') {
@@ -1960,6 +1971,7 @@ export default function App({companyLogin = false, companyOwnerUid}: {companyLog
             onOpenPurchaseHistory={() => setActiveTab('purchases')}
             filterLowStockInitial={filterLowStockInitial}
             onSaveStock={handleInventoryStockSave}
+            onResetStocktake={handleResetStocktake}
             onToggleMonthlyStocktake={handleToggleMonthlyStocktake}
             onOpenProducts={() => setActiveTab('products')}
           />
