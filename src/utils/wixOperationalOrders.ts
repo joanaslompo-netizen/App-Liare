@@ -3,7 +3,7 @@ import { isAgreedDeliveryDate } from './wixAgreedDelivery';
 import { deliveredCounts, deliveriesForOrder, type WixInternalDeliveries } from './wixInternalDeliveries';
 import type { WixStockReservation } from './wixStockReservations';
 export type WixOperationalItem={id:string;name:string;quantity:number;sku:string;catalogKey?:string;packingGift?:true;options:{name:string;value:string}[]};
-export type WixOperationalOrder={id:string;number:string;date:string;customer:string;status:string;fulfillment:string;paid:boolean;items:WixOperationalItem[]};
+export type WixOperationalOrder={id:string;number:string;date:string;customer:string;whatsappNumber?:string;status:string;fulfillment:string;paid:boolean;items:WixOperationalItem[]};
 const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()
   .replace(/\b45g\b/g,'45 g')
   .replace(/^vela (aromatica 190 g|botanica) /,'botanica ')
@@ -77,3 +77,4 @@ export function saveWixRecipeLink(links:Record<string,string>,orderId:string,ite
  if(links[key]===productId&&(!catalog||!productId||links[catalog]===productId))return links;
  return {...links,[key]:productId,...(catalog&&productId?{[catalog]:productId}:{})};
 }
+
