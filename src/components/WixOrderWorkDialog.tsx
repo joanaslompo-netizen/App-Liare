@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState } from 'react';
+import { WixOrderWhatsAppLink } from './WixOrderWhatsAppLink';
 import { ModalFrame } from './ModalFrame';
 import { formatDate } from '../utils/formatters';
 import { saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
@@ -35,6 +36,7 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
       <p className="mt-1 text-sm text-stone-600">{remaining===0&&order.items.length?'Todas as unidades registradas como entregues no app.':remaining===1?'1 unidade a entregar':`${remaining} unidades a entregar`}</p></div>
      <button type="button" onClick={onClose} className={btn}>Fechar</button>
     </header>
+    <WixOrderWhatsAppLink number={order.whatsappNumber} />
     <form id={formId} aria-label="Registrar entrega interna" onSubmit={async event=>{
      event.preventDefault();
      if (submitting.current) return;
@@ -115,3 +117,4 @@ export function WixOrderWorkDialog({order,history,onClose,onRegister,products=[]
    </div>
   </ModalFrame>;
 }
+
