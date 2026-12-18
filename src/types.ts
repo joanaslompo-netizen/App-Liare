@@ -66,6 +66,8 @@ export interface Material {
   unitCost: number; // Cost per base unit (R$ / unit)
   currentStock: number; // Current quantity in stock (in base unit)
   minStock: number; // Minimum stock threshold for alert
+  monthlyStocktakeEnabled?: boolean;
+  lastStocktakeAt?: string;
   /** Pausa manual do material. Independente do estoque mínimo para alerta. */
   isPaused?: boolean;
   supplierId?: string;
@@ -186,6 +188,8 @@ export interface Product {
   batchYield: number; // Number of units produced with this recipe (defaults to 1, or e.g. 50 tags)
   unitCostFromBatch: number; // totalCost / batchYield
   currentStock?: number; // Estoque atual disponível (peças/unidades prontas)
+  monthlyStocktakeEnabled?: boolean;
+  lastStocktakeAt?: string;
   minStock?: number; // Estoque mínimo de segurança para alerta
   /** Pausa manual do item. Independente do estoque mínimo/recomendado. */
   isPaused?: boolean;
