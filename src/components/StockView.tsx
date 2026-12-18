@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, ClipboardCheck, Package, Search, Settings2, X } from 'lucide-react';
+import { AlertTriangle, Check, ClipboardCheck, Package, RotateCcw, Search, Settings2, X } from 'lucide-react';
 import { Material, Product, StockMovement, Supplier } from '../types';
 import { MaterialsView } from './MaterialsView';
 
@@ -22,6 +22,7 @@ interface StockViewProps {
   products: Product[];
   stockMovements: StockMovement[];
   onSaveStock: (kind: StockKind, id: string, quantity: number, monthlyCheck: boolean) => void;
+  onResetStocktake: () => void;
   onToggleMonthlyStocktake: (kind: StockKind, id: string, enabled: boolean) => void;
   onOpenProducts: () => void;
   defaultHourlyRate: number;
@@ -43,7 +44,7 @@ const categoryOf = (v?: string) => v?.trim() || 'Sem categoria';
 const rowKey = (row: Pick<StockRow, 'kind' | 'id'>) => `${row.kind}:${row.id}`;
 
 export const StockView: React.FC<StockViewProps> = ({
-  materials, products, stockMovements, onSaveStock, onToggleMonthlyStocktake, onOpenProducts,
+  materials, products, stockMovements, onSaveStock, onResetStocktake, onToggleMonthlyStocktake, onOpenProducts,
   defaultHourlyRate, suppliers, onSaveMaterial, onDeleteMaterial, onQuickStockChange,
   onProduceMaterial, onOpenPurchaseHistory, filterLowStockInitial = false, openNewMaterialSignal = 0,
 }) => {
@@ -53,6 +54,7 @@ export const StockView: React.FC<StockViewProps> = ({
   const [category, setCategory] = useState('');
   const [lowOnly, setLowOnly] = useState(filterLowStockInitial);
   const [checking, setChecking] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'checked'>('all');
   const [showListSettings, setShowListSettings] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
@@ -100,8 +102,20 @@ export const StockView: React.FC<StockViewProps> = ({
       return;
     }
     onSaveStock(row.kind, row.id, value, monthly);
-    setDrafts(current => ({ ...current, [rowKey(row)]: String(value) }));
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[rowKey(row)];
+      return next;
+    });
     setNotice(monthly ? `${row.name} conferido.` : `Estoque de ${row.name} atualizado.`);
+  };
+
+  const resetStocktake = () => {
+    if (!window.confirm('Resetar a checagem de todas as categorias? Todos os itens acompanhados voltarão a ficar pendentes. Os saldos e o histórico não serão alterados.')) return;
+    onResetStocktake();
+    setDrafts({});
+    setStatusFilter('all');
+    setNotice('Checagem reiniciada. Os saldos continuam iguais.');
   };
 
   const setTracked = (row: StockRow, enabled: boolean) => {
@@ -144,9 +158,9 @@ export const StockView: React.FC<StockViewProps> = ({
           />
           <span className="hidden shrink-0 sm:inline">{row.unit}</span>
         </label>
-        <button type="button" onClick={() => save(row, mode === 'pending')}
+        <button type="button" onClick={() => save(row, mode !== 'normal')}
           className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${mode === 'pending' ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'bg-stone-900 text-white hover:bg-stone-800'}`}>
-          {mode === 'pending' ? <><Check className="h-4 w-4" />Conferir</> : 'Salvar saldo'}
+          {mode === 'normal' ? 'Salvar saldo' : 'Salvar novo saldo'}
         </button>
       </div>
     );
@@ -216,18 +230,32 @@ export const StockView: React.FC<StockViewProps> = ({
               {categoryOptions.map(([key, label]) => <option value={key} key={key}>{label}</option>)}
             </select>
           </label>
-          {(scope !== 'all' || activeCategory || query || lowOnly) && <button type="button" onClick={() => { setScope('all'); setCategory(''); setSearch(''); setLowOnly(false); }} className="min-h-11 px-3 text-sm font-semibold text-stone-700 underline underline-offset-2">Limpar filtros</button>}
+          {checking && (
+            <label className="w-full min-w-0 text-xs font-semibold text-stone-700 sm:w-auto sm:min-w-52">
+              <span className="mb-1 block">Status da checagem</span>
+              <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as typeof statusFilter)} className="min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base font-normal text-stone-900 sm:text-sm">
+                <option value="all">Todos os status</option>
+                <option value="pending">Não checados</option>
+                <option value="checked">Conferidos</option>
+              </select>
+            </label>
+          )}
+          {(scope !== 'all' || activeCategory || query || lowOnly || (checking && statusFilter !== 'all')) && <button type="button" onClick={() => { setScope('all'); setCategory(''); setSearch(''); setLowOnly(false); setStatusFilter('all'); }} className="min-h-11 px-3 text-sm font-semibold text-stone-700 underline underline-offset-2">Limpar filtros</button>}
         </div>
 
         {checking ? (
           <div className="mt-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-lg font-bold text-stone-900">Checagem geral · {monthName}</h2><p className="mt-1 text-sm text-stone-600">Conte o saldo físico e confirme cada linha. O número informado substitui o saldo do app.</p></div>
-              <p className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-stone-700">{checkedVisible.length} de {pendingVisible.length + checkedVisible.length} conferidos neste filtro</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-stone-700">{checkedVisible.length} de {pendingVisible.length + checkedVisible.length} conferidos neste filtro</p>
+                <button type="button" onClick={resetStocktake} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-stone-300 bg-white px-3 text-sm font-semibold text-stone-700 hover:bg-stone-100"><RotateCcw className="h-4 w-4" />Resetar checagem</button>
+              </div>
             </div>
-            <div className="space-y-2">{pendingVisible.map(row => renderRow(row, 'pending'))}{pendingVisible.length === 0 && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">Não há itens pendentes neste filtro.</div>}</div>
-            {checkedVisible.length > 0 && <div className="space-y-2"><h3 className="text-sm font-bold text-emerald-900">Já conferidos</h3>{checkedVisible.map(row => renderRow(row, 'checked'))}</div>}
-            {pendingRows.length === 0 && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">Checagem do mês concluída. Todos os itens acompanhados foram conferidos.</p>}
+            {statusFilter !== 'checked' && <div className="space-y-2">{pendingVisible.map(row => renderRow(row, 'pending'))}{pendingVisible.length === 0 && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">Não há itens pendentes neste filtro.</div>}</div>}
+            {statusFilter !== 'pending' && checkedVisible.length > 0 && <div className="space-y-2"><h3 className="text-sm font-bold text-emerald-900">Já conferidos</h3>{checkedVisible.map(row => renderRow(row, 'checked'))}</div>}
+            {statusFilter === 'checked' && checkedVisible.length === 0 && <p className="rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-600">Não há itens conferidos neste filtro.</p>}
+            {trackedRows.length > 0 && pendingRows.length === 0 && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">Checagem do mês concluída. Todos os itens acompanhados foram conferidos.</p>}
           </div>
         ) : (
           <div className="mt-5 space-y-2">
