@@ -113,14 +113,16 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
        const delivered=Math.min(line.quantity,deliveredByItem.get(i.id)??0);
        const reserved=reservation?.quantity??0;
        const available=product?reservableStock(product,legacySales):null;
-       const missing=partial?null:Math.max(0,line.quantity-delivered-reserved);
+       const toDeliver=partial?null:Math.max(0,line.quantity-delivered);
+       const toSeparate=toDeliver===null?null:Math.max(0,toDeliver-reserved);
        return <div key={line.id} className="rounded-lg bg-stone-50 px-2 py-1.5">
         {line.id!==i.id&&<p className="mb-1 text-xs font-semibold">{line.name}</p>}
         <dl className="flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-stone-700">
          <div><dt className="inline">Entregues: </dt><dd className="inline font-semibold">{delivered}</dd></div>
+         <div><dt className="inline">Faltam entregar: </dt><dd className="inline font-semibold">{toDeliver??'—'}</dd></div>
          <div><dt className="inline">Reservados: </dt><dd className="inline font-semibold">{reserved}</dd></div>
          <div><dt className="inline">Estoque livre: </dt><dd className="inline font-semibold">{available??'—'}</dd></div>
-         <div><dt className="inline">Faltam separar: </dt><dd className="inline font-semibold">{missing??'—'}</dd></div>
+         <div><dt className="inline">Faltam separar: </dt><dd className="inline font-semibold">{toSeparate??'—'}</dd></div>
         </dl>
         {available===null&&<p className="mt-1 text-xs text-stone-600">Estoque não vinculado.</p>}
        </div>;
