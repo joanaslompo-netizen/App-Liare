@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { WixOrdersSource } from '../hooks/useWixOrders';
 import type { Material, Product, ProductionProject, Sale } from '../types';
-import { wixOrderForPlanning } from '../utils/wixOperationalOrders';
+import { linkedWixProduct, wixOrderForPlanning, wixStockLines } from '../utils/wixOperationalOrders';
 import { OrderProductionPlanner } from './OrderProductionPlanner';
 import { formatDate } from '../utils/formatters';
 import { deliveryCountdown, isAgreedDeliveryDate, saoPauloCalendarDate } from '../utils/wixAgreedDelivery';
-import { deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInternalDeliveries';
+import { deliveredCounts, deliveriesForOrder, type WixInternalDeliveries } from '../utils/wixInternalDeliveries';
 import { WixOrderStatusField, type requestOrderStatus } from './WixOrderStatusField';
 import { WixOrderWhatsAppLink } from './WixOrderWhatsAppLink';
 import { WixOrderWorkDialog } from './WixOrderWorkDialog';
-import type { WixStockReservation } from '../utils/wixStockReservations';
+import { reservableStock, type WixStockReservation } from '../utils/wixStockReservations';
 
 const ownerOrderPanel='https://liare-painel-de-pedidos.joanaslompo.chatgpt.site/';
 const btn='rounded-xl border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40';
@@ -90,6 +90,14 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
    const deliveryDate=isAgreedDeliveryDate(rawDate) ? rawDate : '';
    const countdown=deliveryDate ? deliveryCountdown(deliveryDate,today) : null;
    const history=deliveriesForOrder(internalDeliveries,o.id);
+   const deliveredByItem=deliveredCounts(history);
+   const reservedByLine=new Map(stockReservations.filter(row=>row.orderId===o.id).map(row=>[row.itemId,row]));
+   const stockByItem=new Map<string,ReturnType<typeof wixStockLines>>();
+   for(const line of wixStockLines(o)){
+    const lines=stockByItem.get(line.parentId)??[];
+    lines.push(line);
+    stockByItem.set(line.parentId,lines);
+   }
    return <article key={o.id} className="grid min-w-0 items-start gap-3 rounded-xl border border-stone-200 bg-white p-3 grid-cols-[minmax(0,1fr)_minmax(7.75rem,40%)] sm:grid-cols-[minmax(0,1fr)_13rem] sm:px-4">
     <details open={o.id===initialOrderId?true:undefined} className="min-w-0">
     <summary className="cursor-pointer break-words"><strong className="underline decoration-stone-300 underline-offset-2">#{o.number||'–'}{o.customer?' · '+o.customer:''}</strong><span className="ml-2 text-xs text-stone-600">{mapped?.date?formatDate(mapped.date):''} · {partial?'Atendido parcialmente':o.paid?'Pago':'Pagamento não confirmado'}</span>
@@ -99,6 +107,24 @@ export function WixOrdersView({source,products,materials,projects,initialOrderId
     <ul className="my-2 divide-y divide-stone-100">{o.items.map(i=><li className="space-y-1 py-2 text-sm" key={i.id}>
       <strong>{i.quantity} × {i.name}</strong>
       {i.options.length>0&&<p className="text-xs text-stone-600">{i.options.map(d=>d.name+': '+d.value).join(' · ')}</p>}
+      {i.packingGift!==true&&stockByItem.get(i.id)?.map(({item:line})=>{
+       const reservation=reservedByLine.get(line.id);
+       const product=linkedWixProduct(line,o.id,products,recipeLinks,reservation?.productId);
+       const delivered=Math.min(line.quantity,deliveredByItem.get(i.id)??0);
+       const reserved=reservation?.quantity??0;
+       const available=product?reservableStock(product,legacySales):null;
+       const missing=partial?null:Math.max(0,line.quantity-delivered-reserved);
+       return <div key={line.id} className="rounded-lg bg-stone-50 px-2 py-1.5">
+        {line.id!==i.id&&<p className="mb-1 text-xs font-semibold">{line.name}</p>}
+        <dl className="flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-stone-700">
+         <div><dt className="inline">Entregues: </dt><dd className="inline font-semibold">{delivered}</dd></div>
+         <div><dt className="inline">Reservados: </dt><dd className="inline font-semibold">{reserved}</dd></div>
+         <div><dt className="inline">Estoque livre: </dt><dd className="inline font-semibold">{available??'—'}</dd></div>
+         <div><dt className="inline">Faltam separar: </dt><dd className="inline font-semibold">{missing??'—'}</dd></div>
+        </dl>
+        {available===null&&<p className="mt-1 text-xs text-stone-600">Estoque não vinculado.</p>}
+       </div>;
+      })}
     </li>)}</ul>
     {partial&&<p className="text-sm text-amber-900">Parte do pedido já foi atendida. Confira na Wix o que ainda falta antes de planejar as quantidades em Projetos.</p>}
     {!!linked.length&&<div className="mb-2 space-y-1 text-sm"><strong>Já tem projeto:</strong>{linked.map(p=><button key={p.id} className="ml-2 underline" type="button" onClick={()=>onOpenProject(p.id)}>{p.name}</button>)}</div>}
